@@ -16,6 +16,7 @@ pub mod api;
 pub mod db;
 pub mod materialize;
 pub mod node;
+pub mod retention;
 pub mod sync;
 pub mod types;
 
@@ -41,6 +42,9 @@ pub struct Config {
     pub backfill_from: Option<u64>,
     /// The testnet faucet (`POST /v1/faucet`); None when no key is configured.
     pub faucet: Option<FaucetConfig>,
+    /// Move history older than a window out of the database; None keeps
+    /// everything.
+    pub retention: Option<retention::Retention>,
 }
 
 /// Faucet settings (`KEEL_FAUCET_*`). Amounts are whole coins; the chain
@@ -79,6 +83,9 @@ pub struct SyncStatus {
     pub indexed_height: AtomicU64,
     pub node_height: AtomicU64,
     pub first_indexed_height: AtomicU64,
+    /// First height whose history is still in the database; below it the
+    /// rows are in archive files (retention).
+    pub history_from_height: AtomicU64,
     pub missing_blocks: AtomicU64,
     pub state_hash_ok: AtomicBool,
     pub started_at: AtomicI64,

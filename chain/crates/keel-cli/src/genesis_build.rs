@@ -56,9 +56,21 @@ pub struct Args {
     /// treasury starts empty (a test network that only needs funded keys).
     #[arg(long)]
     pub allocation: Option<String>,
+    /// A team grant, `<address hex>:<share of the team bucket in basis
+    /// points>`; repeat per grantee. With `--allocation`. The shares may
+    /// not pass 10,000; what they leave ungranted stays in a reserve that
+    /// no action can move, so a real network grants all of it.
+    #[arg(long = "team", requires = "allocation")]
+    pub team: Vec<String>,
     /// Write the genesis here (stdout when omitted).
     #[arg(long)]
     pub out: Option<PathBuf>,
+    /// Write the supply statement of this genesis here: what is issued at
+    /// the first block and to whom, every KEEL credit to an account, and
+    /// what is left to be minted. It is what a network publishes beside
+    /// its genesis so the launch supply is a number, not an estimate.
+    #[arg(long)]
+    pub supply_out: Option<PathBuf>,
 }
 
 fn address(s: &str, what: &str) -> anyhow::Result<Address> {
@@ -186,7 +198,28 @@ pub fn build(args: &Args, chain_id: u32) -> anyhow::Result<Genesis> {
             .with_context(|| format!("{path}: not an Allocation"))?,
         ),
     };
-    if let Some(alloc) = &g.allocation {
+    if let Some(alloc) = g.allocation.as_mut() {
+        for grant in &args.team {
+            let (address, share) = grant
+                .split_once(':')
+                .ok_or_else(|| anyhow!("--team {grant}: expected <address>:<basis points>"))?;
+            let address = Address::from_hex(address)
+                .ok_or_else(|| anyhow!("--team {grant}: not an address"))?;
+            let share: u32 = share
+                .parse()
+                .map_err(|_| anyhow!("--team {grant}: the share is a number of basis points"))?;
+            anyhow::ensure!(share > 0, "--team {grant}: the share must be above zero");
+            anyhow::ensure!(
+                !alloc.team.iter().any(|(a, _)| *a == address),
+                "--team {grant}: this address is listed twice"
+            );
+            alloc.team.push((address, share));
+        }
+        let granted: u32 = alloc.team.iter().map(|(_, s)| *s).sum();
+        anyhow::ensure!(
+            granted <= 10_000,
+            "team grants add up to {granted} basis points of the team bucket; at most 10000"
+        );
         anyhow::ensure!(alloc.bps_ok(), "allocation shares must sum to 10000 bps");
     }
     if g.params.voting_period_blocks < Params::MIN_VOTING_PERIOD_BLOCKS
@@ -210,11 +243,74 @@ pub fn build(args: &Args, chain_id: u32) -> anyhow::Result<Genesis> {
     Ok(g)
 }
 
+/// The supply of a genesis, in orcas as strings: what exists at the first
+/// block and where, every KEEL credit to an account, and the two amounts
+/// left to be minted. The credits and the validators' bonds come out of the
+/// community share, so they lower what the community reward can ever mint
+/// by the same amount.
+pub fn supply_statement(g: &Genesis, state: &keel_vm::State) -> serde_json::Value {
+    let keel = Asset::new("KEEL");
+    let system = |account: &str| {
+        let key = keel_vm::modules::tokens::system_key(&keel, account);
+        state.ledger.balance(&key).max(0) as u128
+    };
+    let credits: Vec<(Address, u128)> = g
+        .accounts
+        .iter()
+        .filter(|a| a.asset == keel)
+        .map(|a| (a.address, a.amount))
+        .collect();
+    let credited: u128 = credits.iter().map(|(_, amount)| *amount).sum();
+    let bonded: u128 = g.validators.iter().map(|v| v.bond).sum();
+    let (treasury, vesting, reserve, liquidity) = (
+        system("treasury"),
+        system("vesting"),
+        system("team_reserve"),
+        system("swap_pool"),
+    );
+    let issued = treasury + vesting + reserve + liquidity + credited + bonded;
+    serde_json::json!({
+        "chain_id": g.chain_id,
+        "unit": "orcas (1 KEEL = 1,000,000 orcas)",
+        "cap": keel_vm::modules::rewards::KEEL_CAP.to_string(),
+        "allocation_issued": g.allocation.is_some(),
+        "at_genesis": {
+            "total": issued.to_string(),
+            "treasury": treasury.to_string(),
+            "team_vesting": vesting.to_string(),
+            "team_reserve": reserve.to_string(),
+            "liquidity": liquidity.to_string(),
+            "validator_bonds": bonded.to_string(),
+            "credited_to_accounts": credited.to_string(),
+        },
+        // Spendable from the first block by the accounts named. Charged to
+        // the community share.
+        "keel_credits": credits
+            .iter()
+            .map(|(address, amount)| serde_json::json!({ "address": address.to_hex(), "amount": amount.to_string() }))
+            .collect::<Vec<_>>(),
+        "minted_after_genesis": {
+            "validators_cap": state.rewards.validator_cap.to_string(),
+            "community_cap": state.rewards.community_cap.to_string(),
+        },
+    })
+}
+
 pub fn run(args: &Args, chain_id: u32) -> anyhow::Result<()> {
     let g = build(args, chain_id)?;
     // Building the state validates the ledger and the allocation.
     let state = g.build();
     let hash = hex::encode(state.compute_hash());
+    let statement = supply_statement(&g, &state);
+    if let Some(path) = &args.supply_out {
+        std::fs::write(path, serde_json::to_string_pretty(&statement)?)?;
+    }
+    eprintln!(
+        "supply at genesis: {} KEEL in total, of which {} KEEL credited to {} accounts and spendable from the first block",
+        statement["at_genesis"]["total"].as_str().and_then(|v| v.parse::<u128>().ok()).unwrap_or(0) / 1_000_000,
+        statement["at_genesis"]["credited_to_accounts"].as_str().and_then(|v| v.parse::<u128>().ok()).unwrap_or(0) / 1_000_000,
+        statement["keel_credits"].as_array().map_or(0, Vec::len),
+    );
     let json = serde_json::to_string_pretty(&g)?;
     match &args.out {
         Some(p) => {
@@ -263,7 +359,9 @@ mod tests {
             )],
             params_json: None,
             allocation: None,
+            team: Vec::new(),
             out: None,
+            supply_out: None,
         }
     }
 
@@ -298,6 +396,83 @@ mod tests {
         let mut bad = args();
         bad.allocation = Some("/nonexistent/allocation.json".into());
         assert!(build(&bad, 3).is_err());
+    }
+
+    #[test]
+    fn team_grants_are_issued_into_vesting_and_checked() {
+        let keel = keel_types::Asset::new("KEEL");
+        let a = Keypair::from_seed(40).address().to_hex();
+        let b = Keypair::from_seed(41).address().to_hex();
+        let system = |state: &keel_vm::State, account: &str| {
+            let key = keel_vm::modules::tokens::system_key(&keel, account);
+            state.ledger.balance(&key).max(0) as u128
+        };
+        let team_bucket = 3_150_000_000u128 * 1_000_000; // 15% of 21B
+                                                         // Everything granted: nothing is left in the reserve.
+        let mut all = args();
+        all.allocation = Some("default".into());
+        all.team = vec![format!("{a}:6000"), format!("{b}:4000")];
+        let state = build(&all, 3).unwrap().build();
+        assert_eq!(system(&state, "team_reserve"), 0);
+        assert_eq!(system(&state, "vesting"), team_bucket);
+        // Part granted: the rest waits in the reserve.
+        let mut part = args();
+        part.allocation = Some("default".into());
+        part.team = vec![format!("{a}:2500")];
+        let state = build(&part, 3).unwrap().build();
+        assert_eq!(system(&state, "team_reserve"), team_bucket * 3 / 4);
+        // Refused: more than the bucket, a repeated address, a bad entry.
+        for team in [
+            vec![format!("{a}:6000"), format!("{b}:4001")],
+            vec![format!("{a}:10"), format!("{a}:10")],
+            vec![format!("{a}:0")],
+            vec!["nope:10".to_string()],
+            vec![a.clone()],
+        ] {
+            let mut bad = args();
+            bad.allocation = Some("default".into());
+            bad.team = team.clone();
+            assert!(build(&bad, 3).is_err(), "{team:?}");
+        }
+    }
+
+    #[test]
+    fn the_supply_statement_adds_up_to_the_cap() {
+        let mut with = args();
+        with.allocation = Some("default".into());
+        let g = build(&with, 3).unwrap();
+        let state = g.build();
+        let s = supply_statement(&g, &state);
+        let n = |v: &serde_json::Value| v.as_str().unwrap().parse::<u128>().unwrap();
+        let cap = n(&s["cap"]);
+        let at = &s["at_genesis"];
+        // The one account funded in `args`: 5,000,000 KEEL, listed by address.
+        let credited = n(&at["credited_to_accounts"]);
+        assert_eq!(credited, 5_000_000_000_000);
+        assert_eq!(s["keel_credits"].as_array().unwrap().len(), 1);
+        assert_eq!(n(&s["keel_credits"][0]["amount"]), credited);
+        // Three validators bonded 100,000 KEEL each.
+        let bonds = n(&at["validator_bonds"]);
+        assert_eq!(bonds, 300_000_000_000);
+        // The credits and the bonds come out of the community share: its
+        // cap is the 25% less both.
+        assert_eq!(
+            n(&s["minted_after_genesis"]["community_cap"]),
+            cap / 4 - credited - bonds
+        );
+        // Everything at genesis plus everything left to mint is the cap,
+        // to the orca.
+        let buckets = n(&at["treasury"])
+            + n(&at["team_vesting"])
+            + n(&at["team_reserve"])
+            + n(&at["liquidity"]);
+        assert_eq!(n(&at["total"]), buckets + credited + bonds);
+        assert_eq!(
+            n(&at["total"])
+                + n(&s["minted_after_genesis"]["community_cap"])
+                + n(&s["minted_after_genesis"]["validators_cap"]),
+            cap
+        );
     }
 
     #[test]

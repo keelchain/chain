@@ -156,7 +156,7 @@ testnet with the full allocation. `GET /rpc/v1/supply` and
 
 ## Resetting
 
-Run `Deploy testnet` with `reset_chain` checked. State, the indexer database
+Run the `Deploy` workflow with `reset_chain` checked. State, the indexer database
 and the vault registrations are rebuilt from the seeds in the GitHub
 environment. Balances and roles granted by onboarding are gone; run the
 onboarding again for each client.

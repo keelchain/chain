@@ -48,6 +48,7 @@ responses carry `next_cursor` when more exist. Every list is newest first.
 | GET | `/v1/clients` | `{clients:[{address, profile{name, website, logo}?, attested_accounts, open_offers, plan_active, fee, website_verified}]}`: every exchange, named ones first. `website_verified` is true when `https://<website>/.well-known/keel.txt` contains the exchange's address, false when it does not, null while the first check runs or with no website; this server reads the file every ten minutes |
 | GET | `/v1/offers/{id}` | Offer + trades |
 | GET | `/v1/trades/{id}` | Trade (status history, dispute if any) |
+| GET | `/v1/archive` | `{history_from_height, retain_secs, bytes, files:[{table, from_height, to_height, rows, bytes, sha256, file}]}`: history older than the retention window, as zstd-compressed JSON lines served under `/archive/<file>`. A block or transaction that was archived answers `410 ARCHIVED` (`storage.md`) |
 | GET | `/v1/treasury` | `{height, balances:{treasury:[{asset, balance}], validator_rewards, burn}, last_buyback, fee_split_bps}`: the system balances, live from the node |
 | GET | `/v1/validators` | `[{address, consensus_key, self_bond, delegated, power, jailed, blocks_proposed_24h?, uptime?}]` |
 | GET | `/v1/epochs` | `[{epoch, start_height, validators}]` |

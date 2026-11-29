@@ -4,6 +4,7 @@
  * apps/explorer/src/lib/decode.ts, trimmed to what a wallet shows. Unknown
  * kinds fall back to a generic key/value listing.
  */
+import { readInvoice } from './lightning';
 import { untag } from './actions';
 import { decimalsOf, formatAmount, formatDate, formatDuration, sentence, splitPair } from './format';
 import { scopesFromBits } from './actions';
@@ -279,7 +280,9 @@ export function decodeAction(action: unknown): DecodedAction {
     case 'Withdraw': {
       const asset = str(p['asset']);
       const chain = asset.split('.')[0] ?? '';
-      return view(`Withdraw ${formatAmount(amountStr(p['amount']), decimalsOf(asset))} ${asset} to ${str(p['to'])}`, [
+      // A Lightning invoice as the destination: paid within seconds by an observer's node.
+      const lightning = asset === 'BTC.BTC' && readInvoice(str(p['to'])) !== null;
+      return view(lightning ? `Withdraw ${formatAmount(amountStr(p['amount']), decimalsOf(asset))} ${asset} over Lightning` : `Withdraw ${formatAmount(amountStr(p['amount']), decimalsOf(asset))} ${asset} to ${str(p['to'])}`, [
         { name: 'Asset', field: { k: 'asset', value: asset } },
         { name: 'Amount', field: amount(p['amount'], asset) },
         { name: 'Destination', field: { k: 'external', chain, value: str(p['to']) } },

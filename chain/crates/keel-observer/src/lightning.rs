@@ -275,6 +275,47 @@ pub struct AssignedPayout {
     pub invoice: Option<String>,
 }
 
+/// The most a deposit to `observer` may be right now, in sats, from the
+/// node's `/v1/lightning` view: the smallest of the single-deposit limit,
+/// the room left under the pool cap and the room left under today's cap.
+/// `Err` says why no deposit can be taken at all. `Ok(None)` when the node
+/// does not serve the view (nothing to check against).
+///
+/// The chain applies these rules when the settled invoice is reported.
+/// An invoice issued past them would be paid by the user and then refused
+/// by the chain, so it is never issued.
+pub fn deposit_room(view: &Value, observer: &str) -> Result<Option<u64>, String> {
+    if view.is_null() {
+        return Ok(None);
+    }
+    if view.get("enabled").and_then(Value::as_bool) == Some(false) {
+        return Err("Lightning is switched off on this network".into());
+    }
+    let params = view.get("params").cloned().unwrap_or(Value::Null);
+    let pool = view
+        .get("pools")
+        .and_then(Value::as_array)
+        .and_then(|pools| {
+            pools
+                .iter()
+                .find(|p| p.get("observer").and_then(Value::as_str) == Some(observer))
+        })
+        .ok_or("this observer's Lightning node is not registered on the chain yet")?;
+    let n = |v: &Value, key: &str| num(v.get(key).unwrap_or(&Value::Null));
+    let mut room = n(&params, "max_deposit_sats");
+    room = room.min(n(&params, "pool_cap_sats").saturating_sub(n(pool, "balance")));
+    let daily = n(&params, "daily_cap_sats");
+    if daily > 0 {
+        room = room.min(daily.saturating_sub(n(pool, "credited_today")));
+    }
+    if room == 0 {
+        return Err(
+            "this node's Lightning pool is full; withdraw by Lightning or deposit on chain".into(),
+        );
+    }
+    Ok(Some(room))
+}
+
 pub struct LightningWorker {
     pub lnd: Arc<dyn LndApi>,
     pub submitter: Arc<Submitter>,
@@ -316,6 +357,15 @@ impl LightningWorker {
     ) -> anyhow::Result<CreatedInvoice> {
         if amount_sat == 0 {
             anyhow::bail!("amount must be > 0");
+        }
+        // Never issue an invoice the chain would refuse to credit.
+        let view = self.rpc.lightning().await?;
+        match deposit_room(&view, &self.submitter.address().to_hex()) {
+            Err(why) => anyhow::bail!("{why}"),
+            Ok(Some(room)) if amount_sat > room => {
+                anyhow::bail!("the most this node can take right now is {room} sats")
+            }
+            _ => {}
         }
         let memo = keel_ln::deposit_description(&owner.to_hex());
         self.lnd
@@ -455,7 +505,7 @@ pub async fn serve_api(listen: &str, worker: Arc<LightningWorker>) -> anyhow::Re
                 json!({ "payment_request": i.payment_request, "payment_hash": hex::encode(i.payment_hash), "expires_at": i.expires_at }),
             )),
             Err(e) => Err((
-                axum::http::StatusCode::BAD_GATEWAY,
+                axum::http::StatusCode::UNPROCESSABLE_ENTITY,
                 Json(json!({ "error": e.to_string() })),
             )),
         }
@@ -463,8 +513,17 @@ pub async fn serve_api(listen: &str, worker: Arc<LightningWorker>) -> anyhow::Re
     async fn info(State(w): State<Arc<LightningWorker>>) -> Json<Value> {
         let node = w.lnd.node_id().await.map(hex::encode).unwrap_or_default();
         let balance = w.lnd.channel_balance_sat().await.unwrap_or(0);
+        let observer = w.submitter.address().to_hex();
+        // What a wallet shows before asking for an invoice.
+        let (max_deposit_sat, unavailable) = match w.rpc.lightning().await {
+            Ok(view) => match deposit_room(&view, &observer) {
+                Ok(room) => (room, None),
+                Err(why) => (Some(0), Some(why)),
+            },
+            Err(e) => (Some(0), Some(format!("the node is not answering: {e}"))),
+        };
         Json(
-            json!({ "node_id": node, "observer": w.submitter.address().to_hex(), "channel_balance_sat": balance, "invoice_expiry_secs": w.invoice_expiry_secs }),
+            json!({ "node_id": node, "observer": observer, "channel_balance_sat": balance, "invoice_expiry_secs": w.invoice_expiry_secs, "max_deposit_sat": max_deposit_sat, "unavailable": unavailable }),
         )
     }
     let app = Router::new()
@@ -668,6 +727,37 @@ mod tests {
         });
         w2.payouts_once(&assignments).await.unwrap();
         assert_eq!(kinds(&rpc2), vec!["payout:4:false:0"]);
+    }
+
+    #[test]
+    fn an_invoice_is_only_issued_for_what_the_chain_will_credit() {
+        let me = "aa".repeat(32);
+        let view = |balance: u64, today: u64, daily: u64, enabled: bool| {
+            json!({
+                "enabled": enabled,
+                "params": { "max_deposit_sats": 10_000_000u64, "pool_cap_sats": 50_000_000u64, "daily_cap_sats": daily },
+                "pools": [{ "observer": me, "balance": balance.to_string(), "credited_today": today.to_string() }],
+            })
+        };
+        // The single-deposit limit, while the pool has room.
+        assert_eq!(
+            deposit_room(&view(0, 0, 0, true), &me),
+            Ok(Some(10_000_000))
+        );
+        // The room left under the pool cap, once that is smaller.
+        assert_eq!(
+            deposit_room(&view(49_000_000, 0, 0, true), &me),
+            Ok(Some(1_000_000))
+        );
+        // The room left under today's cap.
+        assert_eq!(deposit_room(&view(0, 700, 1_000, true), &me), Ok(Some(300)));
+        // Nothing can be taken: full, switched off, or not registered.
+        assert!(deposit_room(&view(50_000_000, 0, 0, true), &me).is_err());
+        assert!(deposit_room(&view(0, 1_000, 1_000, true), &me).is_err());
+        assert!(deposit_room(&view(0, 0, 0, false), &me).is_err());
+        assert!(deposit_room(&view(0, 0, 0, true), &"bb".repeat(32)).is_err());
+        // A node without the view: nothing to check against.
+        assert_eq!(deposit_room(&Value::Null, &me), Ok(None));
     }
 
     #[tokio::test]

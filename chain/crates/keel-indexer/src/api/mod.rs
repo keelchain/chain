@@ -43,6 +43,7 @@ pub fn router(state: App) -> Router {
         .route("/v1/blocks", get(chain::blocks))
         .route("/v1/blocks/{height}", get(chain::block))
         .route("/v1/events", get(chain::events))
+        .route("/v1/archive", get(chain::archive))
         .route("/v1/txs", get(chain::txs))
         .route("/v1/txs/{tx_id}", get(chain::tx))
         .route("/v1/accounts/{addr}", get(chain::account))
@@ -98,6 +99,17 @@ impl ApiError {
             status: StatusCode::NOT_FOUND,
             code: "NOT_FOUND".into(),
             message: format!("{what} not found"),
+        }
+    }
+    /// History that left the database for the archive files (retention):
+    /// gone from here, and the answer says where it is.
+    pub fn archived(what: &str, history_from: u64) -> Self {
+        Self {
+            status: StatusCode::GONE,
+            code: "ARCHIVED".into(),
+            message: format!(
+                "{what} is older than this API keeps (history starts at height {history_from}); it is in the archive files listed by GET /v1/archive, and on a node that keeps full history"
+            ),
         }
     }
     pub fn bad_request(msg: impl Into<String>) -> Self {

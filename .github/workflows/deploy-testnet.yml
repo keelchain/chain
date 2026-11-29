@@ -1,13 +1,20 @@
-name: Deploy testnet
+name: Deploy
 
 # Builds the node binaries, the explorer, the site, the docs pages and the
 # wallet packages, builds the genesis from every host's public identity, then
 # installs everything on each testnet host over SSH. Secrets and settings
-# come from the `testnet` GitHub environment (infra/testnet/README.md lists
-# them); nothing is edited on a box by hand.
+# come from the GitHub environment (infra/testnet/README.md lists them);
+# nothing is edited on a box by hand.
+#
+# Two branches, two networks:
+#   bleeding-edge  every push deploys the testnet. Work lands here first.
+#   main           what mainnet runs. Nothing deploys on a push: a mainnet
+#                  deploy is started by hand, from main, into the `mainnet`
+#                  environment (which has required reviewers), and can
+#                  never reset the chain.
 on:
   push:
-    branches: [main]
+    branches: [bleeding-edge]
   workflow_dispatch:
     inputs:
       reset_chain:
@@ -15,7 +22,7 @@ on:
         type: boolean
         default: false
       environment:
-        description: GitHub environment to deploy (testnet, or testnet-staging for the staging box)
+        description: GitHub environment to deploy (testnet, testnet-staging for the staging box, or mainnet from the main branch)
         type: string
         default: testnet
 
@@ -27,6 +34,20 @@ jobs:
   binaries:
     runs-on: ubuntu-24.04   # glibc matches the Ubuntu 24.04 boxes
     steps:
+      - name: The branch matches the network
+        env:
+          TARGET: ${{ github.event.inputs.environment || 'testnet' }}
+          RESET: ${{ github.event.inputs.reset_chain }}
+        run: |
+          case "$TARGET" in
+            mainnet*)
+              [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::$TARGET is deployed from main only; this run is on $GITHUB_REF_NAME"; exit 1; }
+              [ "$RESET" != true ] || { echo "::error::a mainnet is never reset: its balances are real. Changes arrive as upgrades (docs/upgrades.md)"; exit 1; }
+              ;;
+            *)
+              [ "$GITHUB_REF" != refs/heads/main ] || echo "::warning::deploying $TARGET from main; the testnet normally follows bleeding-edge"
+              ;;
+          esac
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
         with:
@@ -157,49 +178,31 @@ jobs:
           KEEL_VALIDATOR_SEED_0: ${{ secrets.KEEL_VALIDATOR_SEED_0 || secrets.KEEL_VALIDATOR_SEED }}
           KEEL_VALIDATOR_SEED_1: ${{ secrets.KEEL_VALIDATOR_SEED_1 }}
           KEEL_VALIDATOR_SEED_2: ${{ secrets.KEEL_VALIDATOR_SEED_2 }}
+          # Separate keys per role (required on mainnet): a host with a
+          # consensus key set uses these and ignores its seed.
+          KEEL_CONSENSUS_KEY_0: ${{ secrets.KEEL_CONSENSUS_KEY_0 }}
+          KEEL_CONSENSUS_KEY_1: ${{ secrets.KEEL_CONSENSUS_KEY_1 }}
+          KEEL_CONSENSUS_KEY_2: ${{ secrets.KEEL_CONSENSUS_KEY_2 }}
+          KEEL_OBSERVER_SECRET_0: ${{ secrets.KEEL_OBSERVER_SECRET_0 }}
+          KEEL_OBSERVER_SECRET_1: ${{ secrets.KEEL_OBSERVER_SECRET_1 }}
+          KEEL_OBSERVER_SECRET_2: ${{ secrets.KEEL_OBSERVER_SECRET_2 }}
+          KEEL_VALIDATOR_ACCOUNTS: ${{ vars.KEEL_VALIDATOR_ACCOUNTS }}
+          # Keys held on the hosts only: the genesis needs their public halves.
+          KEEL_CONSENSUS_PUBKEYS: ${{ vars.KEEL_CONSENSUS_PUBKEYS }}
+          KEEL_OBSERVER_ACCOUNTS: ${{ vars.KEEL_OBSERVER_ACCOUNTS }}
+          KEEL_EXTERNAL_NETWORK: ${{ vars.KEEL_EXTERNAL_NETWORK }}
           KEEL_CHAIN_ID: ${{ vars.KEEL_CHAIN_ID || '3' }}
           KEEL_OBSERVER_THRESHOLD: ${{ vars.KEEL_OBSERVER_THRESHOLD }}
           KEEL_ATTESTER: ${{ vars.KEEL_ATTESTER }}
           KEEL_ARBITRATOR: ${{ vars.KEEL_ARBITRATOR }}
           KEEL_GENESIS_FUNDS: ${{ vars.KEEL_GENESIS_FUNDS }}
           KEEL_ALLOCATION: ${{ vars.KEEL_ALLOCATION }}
+          KEEL_TEAM_GRANTS: ${{ vars.KEEL_TEAM_GRANTS }}
+          KEEL_OPERATING_FLOAT: ${{ vars.KEEL_OPERATING_FLOAT }}
           KEEL_VALIDATOR_BOND: ${{ vars.KEEL_VALIDATOR_BOND || '100000000000' }}
         run: |
           chmod +x bin/*
-          umask 077
-          mkdir -p release
-          NHOSTS=$(python3 -c 'import json,os; print(len(json.loads(os.environ["HOSTS_JSON"])))')
-          : > release/identities.json
-          IDS="["
-          ARGS=""
-          for i in $(seq 0 $((NHOSTS-1))); do
-            SEED_VAR="KEEL_VALIDATOR_SEED_$i"; SEED="${!SEED_VAR}"
-            [ -n "$SEED" ] || { echo "::error::secret $SEED_VAR is missing (one decimal u64 per host, infra/testnet/README.md)"; exit 1; }
-            case "$SEED" in *[!0-9]*) echo "::error::secret $SEED_VAR must be a decimal u64"; exit 1;; esac
-            ID=$(bin/keel-node --print-identity --me "$SEED@0" --storage-dir /tmp/keel-id-$i 2>/tmp/keel-id-$i.err) || { echo "::error::keel-node --print-identity failed for host $i"; cat /tmp/keel-id-$i.err; exit 1; }
-            echo "$ID" | python3 -c 'import json,sys; json.load(sys.stdin)' || { echo "::error::unexpected identity output for host $i"; echo "$ID"; cat /tmp/keel-id-$i.err; exit 1; }
-            CK=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["consensus_key"])' "$ID")
-            AD=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["address"])' "$ID")
-            [ "$i" = 0 ] || IDS="$IDS,"
-            IDS="$IDS{\"index\":$i,\"consensus_key\":\"$CK\",\"address\":\"$AD\"}"
-            ARGS="$ARGS --validator $CK:$AD:$KEEL_VALIDATOR_BOND --observer $AD"
-            # every validator account holds an operating float; host 0 also USDT for onboarding
-            ARGS="$ARGS --fund $AD:KEEL:1000000000000"
-            [ "$i" = 0 ] && ARGS="$ARGS --fund $AD:USDT:1000000000000"
-          done
-          IDS="$IDS]"
-          echo "$IDS" > release/identities.json
-          HOST0=$(python3 -c 'import json; print(json.load(open("release/identities.json"))[0]["address"])')
-          [ -n "$KEEL_OBSERVER_THRESHOLD" ] && ARGS="$ARGS --observer-threshold $KEEL_OBSERVER_THRESHOLD"
-          ARGS="$ARGS --attester ${KEEL_ATTESTER:-$HOST0} --arbitrator ${KEEL_ARBITRATOR:-$HOST0}"
-          for f in $(echo "${KEEL_GENESIS_FUNDS:-}" | tr ',' ' '); do ARGS="$ARGS --fund $f"; done
-          # The tokenomics allocation (40% of the cap to the treasury, and so on)
-          # is issued only when asked for: it changes the genesis, so it takes
-          # effect with a reset.
-          [ "${KEEL_ALLOCATION:-}" = default ] && ARGS="$ARGS --allocation default"
-          # shellcheck disable=SC2086
-          bin/keel --chain-id "$KEEL_CHAIN_ID" genesis-build $ARGS --params-json infra/testnet/genesis-params.json --out release/genesis.json
-          cat release/identities.json
+          bash infra/testnet/genesis-identities.sh
       - uses: actions/upload-artifact@v4
         with:
           name: keel-genesis
@@ -252,6 +255,8 @@ jobs:
         env:
           HOST_INDEX: ${{ matrix.host }}
           KEEL_VALIDATOR_SEED: ${{ secrets[format('KEEL_VALIDATOR_SEED_{0}', matrix.host)] || secrets.KEEL_VALIDATOR_SEED }}
+          KEEL_CONSENSUS_KEY: ${{ secrets[format('KEEL_CONSENSUS_KEY_{0}', matrix.host)] }}
+          KEEL_OBSERVER_SECRET: ${{ secrets[format('KEEL_OBSERVER_SECRET_{0}', matrix.host)] }}
           WG_PRIVATE_KEY: ${{ secrets[format('WG_PRIVATE_KEY_{0}', matrix.host)] }}
           WG_PUBKEYS: ${{ vars.WG_PUBKEYS }}
           KEEL_TSS_PASSPHRASE: ${{ secrets.KEEL_TSS_PASSPHRASE }}
@@ -264,6 +269,8 @@ jobs:
           AGE_RECIPIENT: ${{ vars.AGE_RECIPIENT }}
           KEEL_CLIENTS: ${{ vars.KEEL_CLIENTS }}
           KEEL_MONITORING: ${{ vars.KEEL_MONITORING }}
+          KEEL_LIGHTNING: ${{ vars.KEEL_LIGHTNING }}
+          KEEL_INDEXER_RETAIN_DAYS: ${{ vars.KEEL_INDEXER_RETAIN_DAYS }}
           ALERT_SMTP_HOST: ${{ vars.ALERT_SMTP_HOST }}
           ALERT_SMTP_FROM: ${{ vars.ALERT_SMTP_FROM }}
           ALERT_SMTP_USER: ${{ vars.ALERT_SMTP_USER }}
@@ -300,8 +307,8 @@ jobs:
           chmod +x release/bin/*
           umask 077
           # shell-quoted so values with spaces or JSON survive `source`
-          for k in HOST_INDEX HOSTS_JSON KEEL_VALIDATOR_SEED WG_PRIVATE_KEY WG_PUBKEYS KEEL_TSS_PASSPHRASE KEEL_TSS_SECRET KEEL_API_KEYS \
-                   KEEL_FAUCET_SECRET KEEL_FAUCET_KEEL KEEL_FAUCET_USDT RCLONE_CONF AGE_RECIPIENT KEEL_CLIENTS KEEL_MONITORING ALERT_SMTP_HOST ALERT_SMTP_FROM ALERT_SMTP_USER ALERT_SMTP_PASSWORD ALERT_TO GRAFANA_PASSWORD \
+          for k in HOST_INDEX HOSTS_JSON KEEL_VALIDATOR_SEED KEEL_CONSENSUS_KEY KEEL_OBSERVER_SECRET WG_PRIVATE_KEY WG_PUBKEYS KEEL_TSS_PASSPHRASE KEEL_TSS_SECRET KEEL_API_KEYS \
+                   KEEL_FAUCET_SECRET KEEL_FAUCET_KEEL KEEL_FAUCET_USDT RCLONE_CONF AGE_RECIPIENT KEEL_CLIENTS KEEL_MONITORING KEEL_LIGHTNING KEEL_INDEXER_RETAIN_DAYS ALERT_SMTP_HOST ALERT_SMTP_FROM ALERT_SMTP_USER ALERT_SMTP_PASSWORD ALERT_TO GRAFANA_PASSWORD \
                    KEEL_SIGNER_MODE KEEL_SIGNER_SEED KEEL_OBSERVER_THRESHOLD INDEXER_DATABASE_URL BITCOIN_RPC_PASSWORD TRONGRID_API_KEY \
                    KEEL_CHAIN_ID KEEL_EXTERNAL_NETWORK KEEL_NODE_EXTRA_ARGS BITCOIN_RPC_URL BITCOIN_RPC_USER \
                    BITCOIN_WALLET INDEXER_PG_CONTAINER TRON_API_URL TRON_USDT_CONTRACT BSC_RPC_URL BSC_USDT_CONTRACT SOLANA_RPC_URL SOLANA_USDC_MINT RESET_CHAIN; do

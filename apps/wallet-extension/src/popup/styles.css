@@ -224,3 +224,5 @@ label.check input, label.small input { width: auto; }
 /* Thin scrollbars inside the popup. */
 ::-webkit-scrollbar { width: 8px; }
 ::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 999px; }
+.lightning { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+input[aria-invalid='true'] { border-color: var(--error, #d33); }

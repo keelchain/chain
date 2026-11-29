@@ -31,6 +31,7 @@ PAGES=(
   "connect-keel-wallet|docs/connect-keel-wallet.md|Connect Keel Wallet|Adding a Connect button to a site or app: the provider, login challenges, signing, session keys, mobile."
   "explorer-api|docs/explorer-api.md|Explorer API|Alias of the read API page."
   "how-it-works|docs/how-it-works.md|How the chain works|Consensus, issuance, governance, fees, wallets, custody, markets, P2P trading and the resilience scenarios."
+  "storage|docs/storage.md|Disk and history|What a node keeps on disk, how a validator prunes, how an archive node compresses, and how the read API moves old history to files that stay downloadable."
   "upgrades|docs/upgrades.md|How Keel is upgraded|How a running network takes new software without a restart: releases, the upgrade vote and its height, what can change this way, what cannot, and what an operator does."
   "governance|docs/governance.md|What governance can change|Every parameter a vote or the parameter admin can move, with defaults and bounds; the fee switch and the activation floor; what is fixed by the protocol."
   "allocation|docs/allocation.md|KEEL allocation|How many KEEL will ever exist, who they go to and when: the five buckets, the block reward schedule, the community reward, vesting, and how to check it on a running network."

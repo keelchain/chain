@@ -22,6 +22,14 @@ pub const EPOCH_LENGTH: NonZeroU64 = NZU64!(u64::MAX);
 
 pub type PublicKey = ed25519::PublicKey;
 pub type PrivateKey = ed25519::PrivateKey;
+
+/// The consensus key for a 32-byte ed25519 secret, as a key file holds
+/// it. The public key is the standard ed25519 one, so it is the same
+/// 64-hex string the account model calls an address for that secret.
+pub fn private_key_from_secret(secret: &[u8; 32]) -> Option<PrivateKey> {
+    use commonware_codec::DecodeExt as _;
+    PrivateKey::decode(&secret[..]).ok()
+}
 pub type Digest = sha256::Digest;
 pub type Hasher = sha256::Sha256;
 

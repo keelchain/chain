@@ -21,6 +21,9 @@ set -a; . "/etc/keelchain/observer-$N.env"; set +a
 RPC=http://127.0.0.1:${RPC_PORT:-5100}
 KEEL="/opt/keelchain/bin/keel --rpc $RPC --chain-id ${CHAIN_ID:-3}"
 S=$KEEL_OBSERVER_SECRET
+# The signing key goes to `keel` through the environment, never on the
+# command line, where every user of the machine could read it.
+export KEEL_SECRET=$S
 
 btc() { # btc <method> [json args...]
   python3 - "$@" <<'PY'
@@ -51,14 +54,14 @@ case "$MODE" in
   propose)
     TIP=$(btc getblockcount); H=$((TIP-6))
     KIND=$(checkpoint_kind "$H")
-    ID=$($KEEL send --secret "$S" gov propose "Bitcoin checkpoint at $H" "$KIND" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["events"][0]["ProposalCreated"]["proposal_id"])')
+    ID=$($KEEL send gov propose "Bitcoin checkpoint at $H" "$KIND" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["events"][0]["ProposalCreated"]["proposal_id"])')
     echo "proposal $ID for height $H"; sleep 8
-    $KEEL send --secret "$S" gov vote "$ID" Yes >/dev/null && echo "voted"
+    $KEEL send gov vote "$ID" Yes >/dev/null && echo "voted"
     END=$(curl -s $RPC/v1/gov/proposals/$ID | python3 -c 'import json,sys; print(json.load(sys.stdin)["timelock_end"])')
     # The other hosts vote through their own timers within ten minutes; the
     # timelock is longer than that on the testnet.
     while [ "$(height)" -le $((END+1)) ]; do sleep 10; done
-    $KEEL send --secret "$S" gov execute "$ID" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("executed:", d["ok"], d.get("error"))'
+    $KEEL send gov execute "$ID" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("executed:", d["ok"], d.get("error"))'
     ;;
   vote)
     # Open SetBtcCheckpoint proposals: vote when the header matches ours.
@@ -73,7 +76,7 @@ for p in items:
 ' | while read -r ID H THEIRS; do
       MINE=$(checkpoint_kind "$H" | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin), sort_keys=True, separators=(",", ":")))')
       if [ "$MINE" = "$THEIRS" ]; then
-        OUT=$($KEEL send --secret "$S" gov vote "$ID" Yes 2>&1 || true)
+        OUT=$($KEEL send gov vote "$ID" Yes 2>&1 || true)
         echo "proposal $ID (height $H): vote -> $(echo "$OUT" | head -c 160)"
       else
         echo "proposal $ID (height $H): header differs from this host's Bitcoin view; not voting"

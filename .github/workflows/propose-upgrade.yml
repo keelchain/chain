@@ -77,12 +77,12 @@ jobs:
           RPC=http://127.0.0.1:\${RPC_PORT:-5100}
           KEEL="/opt/keelchain/bin/keel --rpc \$RPC --chain-id \${CHAIN_ID:-3}"
           KIND='{"SoftwareUpgrade":{"version":"$VERSION","height":$HEIGHT}}'
-          ID=\$(\$KEEL send --secret "\$KEEL_OBSERVER_SECRET" gov propose "Upgrade to $VERSION at $HEIGHT" "\$KIND" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["events"][0]["ProposalCreated"]["proposal_id"])')
+          ID=\$(KEEL_SECRET="\$KEEL_OBSERVER_SECRET" \$KEEL send gov propose "Upgrade to $VERSION at $HEIGHT" "\$KIND" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["events"][0]["ProposalCreated"]["proposal_id"])')
           echo "proposal \$ID"; sleep 8
-          \$KEEL send --secret "\$KEEL_OBSERVER_SECRET" gov vote "\$ID" Yes >/dev/null && echo "host 0 voted"
+          KEEL_SECRET="\$KEEL_OBSERVER_SECRET" \$KEEL send gov vote "\$ID" Yes >/dev/null && echo "host 0 voted"
           END=\$(curl -s \$RPC/v1/gov/proposals/\$ID | python3 -c 'import json,sys; print(json.load(sys.stdin)["timelock_end"])')
           echo "waiting for the other hosts' votes and the timelock (end \$END)"
           while [ "\$(curl -s \$RPC/v1/status | python3 -c 'import json,sys; print(json.load(sys.stdin)["height"])')" -le \$((END+1)) ]; do sleep 10; done
-          \$KEEL send --secret "\$KEEL_OBSERVER_SECRET" gov execute "\$ID" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("executed:", d["ok"], d.get("error"))'
+          KEEL_SECRET="\$KEEL_OBSERVER_SECRET" \$KEEL send gov execute "\$ID" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("executed:", d["ok"], d.get("error"))'
           curl -s \$RPC/v1/status | python3 -c 'import json,sys; print("upgrades:", json.load(sys.stdin).get("upgrades"))'
           EOF

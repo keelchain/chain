@@ -141,3 +141,11 @@ describe('client profile', () => {
     expect(v.fields.map((f) => f.name)).toEqual(['Name', 'Website']);
   });
 });
+
+describe('lightning withdrawal', () => {
+  it('says a withdrawal to an invoice goes over Lightning', () => {
+    const invoice = `lnbc120u1p${'q'.repeat(120)}`;
+    expect(decodeAction({ Withdraw: { asset: 'BTC.BTC', to: invoice, amount: 12000 } }).summary).toBe('Withdraw 0.00012 BTC.BTC over Lightning');
+    expect(decodeAction({ Withdraw: { asset: 'BTC.BTC', to: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh', amount: 12000 } }).summary).toContain('to bc1q');
+  });
+});

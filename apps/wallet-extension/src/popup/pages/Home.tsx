@@ -9,6 +9,7 @@ import { accountTypeLabel, decimalsOf, formatAmount } from '../../core/format';
 import { explorerAccountUrl } from '../../core/networks';
 import { ChainLogo, CHAIN_TICKER } from '../components/ChainLogo';
 import { DEPOSIT_CHAINS, externalName } from '../external';
+import { LightningDeposit } from '../components/Lightning';
 
 /** The account: network and account selectors, address, balances in Keel, and where to receive. */
 export function Home({ state, onState }: { state: UiState; onState: (s: UiState) => void }) {
@@ -143,6 +144,7 @@ export function Home({ state, onState }: { state: UiState; onState: (s: UiState)
               </div>
             </>
           )}
+          {!receiveOwn && network.lightning && <LightningDeposit base={network.lightning} owner={address} networkId={network.id} onPaid={() => setRefreshKey((k) => k + 1)} />}
           {depositError && <p className="error">{depositError}</p>}
           {!receiveOwn && deposit && (
             <div>

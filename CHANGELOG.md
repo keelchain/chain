@@ -5,6 +5,84 @@ Dates are UTC.
 
 ## Unreleased
 
+- **Disk that does not grow for ever** (2026-11-29).
+  - *Node.* `--compress-after-blocks <n>` compresses history older than
+    `n` blocks in place; blocks and receipts read the same. With
+    `--retain-blocks` on validators and neither pruning nor loss on
+    archive nodes, the three roles are in `docs/storage.md`.
+  - *Read API.* `--retain-days <n>` moves history older than `n` days
+    (blocks, transactions, events, transfers, fills) out of the database
+    into compressed files, listed with their SHA-256 by `GET /v1/archive`
+    and served under `/archive/`. `GET /v1/health` reports
+    `history_from_height`; an archived block or transaction answers `410
+    ARCHIVED`. State tables are never removed.
+- **The supply at genesis is published** (2026-11-29). `keel genesis-build
+  --supply-out` writes a statement of what exists at the first block: each
+  bucket, every KEEL credit by address, the validators' bonds, and the two
+  caps left to mint; the deploy publishes it beside the genesis. Fix: the
+  first validators' bonds were issued on top of the 21 billion cap; they
+  are now charged to the community share like every other genesis credit,
+  so the statement adds up to the cap exactly. On mainnet the operating
+  float is a stated number (`KEEL_OPERATING_FLOAT`) and no USDT is created
+  at genesis.
+- Site: one contact address, `support@keelchain.com`, in place of a
+  personal one.
+- **Team grants at genesis** (2026-11-29). `keel genesis-build --team
+  <address>:<basis points>` grants a share of the team bucket to an
+  address, vesting as before; the deploy takes them from
+  `KEEL_TEAM_GRANTS`. On mainnet the genesis is refused unless the grants
+  add up to the whole bucket, because an ungranted remainder sits in a
+  reserve that no action can move.
+- **Two branches** (2026-11-29). `bleeding-edge` deploys the testnet on
+  every push; `main` is what mainnet runs and deploys only by hand, from
+  `main`, into the `mainnet` environment, and never with a chain reset.
+  The workflow is now called `Deploy`.
+- **No key on GitHub** (2026-11-29). A host can hold its own keys in
+  `/etc/keelchain/keys`, placed there by the operator over SSH
+  (`infra/mainnet/keys.sh install`); the genesis is then built from the
+  public halves alone (`keys.sh publish` sets them as variables). On
+  mainnet this is the only way accepted: the deploy refuses a key that
+  came from a GitHub secret, and refuses fewer than three hosts, so that
+  no single host's keys can sign for the vault, credit a deposit or
+  decide a block.
+- **Lightning for users** (2026-11-29). Keel Wallet 1.8.0 receives BTC by
+  Lightning invoice (Receive) and withdraws to one (Send, a BTC.BTC
+  withdrawal whose destination is an invoice). The observer no longer
+  issues an invoice the chain would refuse to credit (above the deposit
+  limit, or above the room left in its pool): before, such an invoice
+  could be paid and never credited. `KEEL_LIGHTNING=1` makes the deploy
+  run a Lightning node on host 0 (`infra/testnet/lightning.sh`), and
+  nginx serves the invoice API at `/ln/`.
+- Docs: the tokenomics page now says how the project is funded the way
+  the allocation page does: by the fees the chain earns, with the
+  treasury spent by vote on audits, grants, market making and
+  development (2026-11-29).
+- **Keys fit for a network with real coins** (2026-11-29).
+  - *Validator key.* `keel-node --key-file <file> --port <port>` reads a
+    256-bit consensus key from a file only its owner can read. `--me
+    <seed>@<port>` remains for devnets and is refused with
+    `--external-network mainnet`.
+  - *One key per role.* A host can run with a consensus key that only
+    signs blocks, a separate observer and operating key, and a validator
+    account (bond, rewards, votes) whose key is never on a host
+    (`KEEL_CONSENSUS_KEY_<i>`, `KEEL_OBSERVER_SECRET_<i>`,
+    `KEEL_VALIDATOR_ACCOUNTS`). A host with only a seed works as before.
+  - *Vault signer.* The observer refuses the single-key development
+    signer (`tss_url = "local:..."`) when it serves a main network.
+  - *Backups.* A backup that contains a host's keys is written only
+    encrypted; without `AGE_RECIPIENT` the keys are left out, and on a
+    mainnet host the backup fails without it. A failed encryption fails
+    the run where it used to leave the archive in the clear.
+  - *Signing.* `keel send`, `keel sign` and `keel ensure-capacity` take
+    the key from `--secret-file` or `KEEL_SECRET`; `keel keygen --out`
+    writes a key to a file without printing it and `keel address` prints
+    a key's address. The deploy and its scripts no longer put a key on a
+    command line.
+  - *Launch.* `infra/mainnet/keys.sh` generates every key a network needs
+    as files, verifies them and uploads them to a GitHub environment on
+    standard input; `infra/mainnet/README.md` is the procedure. With
+    `KEEL_EXTERNAL_NETWORK=mainnet` the deploy refuses a seed, the local
+    signer, a missing backup key, defaulted roles and a faucet.
 - Chain: **upgrades without a restart** (2026-11-29). The three kinds of
   change that meant restarting a network from genesis no longer have to.
   - *State layout.* A snapshot now stores each field of the state as its

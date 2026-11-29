@@ -13,6 +13,8 @@ import { decimalsOf, formatAmount } from '../../core/format';
 import { BRIDGED_ASSETS, externalName, toUnits, DOLLAR_RAILS } from '../external';
 import { Address } from '../components/Address';
 import { explorerTxUrl } from '../../core/networks';
+import { readInvoice, routingAllowance } from '../../core/lightning';
+import { fetchLightningLimits, type LightningLimits } from '../ui';
 
 type Kind = 'transfer' | 'withdraw' | 'wallet' | 'swap';
 type Pool = 'deposit' | 'custody';
@@ -35,6 +37,7 @@ export function Send({ state }: { state: UiState }) {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ txId: string | null; ok: boolean; text: string } | null>(null);
+  const [limits, setLimits] = useState<LightningLimits | null>(null);
 
   useEffect(() => {
     if (!address || network.placeholder) return;
@@ -43,6 +46,7 @@ export function Send({ state }: { state: UiState }) {
     fetchAccount(network.rpc, address).then((a) => { if (live) setAccount(a); }, (e: unknown) => live && setError(`Cannot reach ${network.rpc}: ${e instanceof Error ? e.message : String(e)}`));
     call<SelfAddresses>('selfAddresses').then((a) => { if (live) setOwnAddrs(a); }, () => undefined);
     call<{ custodian: string } | null>('custodian').then((c) => { if (live) setCustodian(c?.custodian ?? null); }, () => undefined);
+    fetchLightningLimits(network.rpc).then((l) => { if (live) setLimits(l); }, () => undefined);
     return () => { live = false; };
   }, [address, network.rpc, network.id, network.placeholder, refreshKey]);
 
@@ -77,9 +81,27 @@ export function Send({ state }: { state: UiState }) {
   const chain = rail?.chain ?? BRIDGED_ASSETS.find((b) => b.asset === chosen)?.chain;
   const own = kind === 'wallet' && (chain === 'BTC' || chain === 'TRON') ? ownAddrs?.addresses[chain] : undefined;
   const destination = kind === 'wallet' ? (own?.address ?? '') : kind === 'swap' ? (from === 'custody' ? 'the market' : 'custody') : to;
-  const amountUnits = max ? balance : toUnits(amount, decimals);
+  // A BTC.BTC withdrawal whose destination is a Lightning invoice: the
+  // invoice names the amount, and the chain locks a routing allowance on top.
+  const invoice = kind === 'withdraw' && chosen === 'BTC.BTC' && from === 'deposit' ? readInvoice(to) : null;
+  const expectedBitcoin = network.id === 'testnet' ? 'signet' : network.id === 'devnet' ? 'regtest' : 'mainnet';
+  const allowance = invoice?.sats != null && limits ? routingAllowance(invoice.sats, limits.maxFeeBps, limits.minFeeSats) : 0n;
+  const invoiceProblem = !invoice
+    ? null
+    : invoice.sats === null
+      ? 'This invoice names no amount. Ask for one with the amount in it.'
+      : invoice.bitcoinNetwork !== expectedBitcoin
+        ? `This invoice is for Bitcoin ${invoice.bitcoinNetwork}; this network pays on Bitcoin ${expectedBitcoin}.`
+        : limits && !limits.enabled
+          ? 'Lightning is switched off on this network. Withdraw to a Bitcoin address instead.'
+          : limits && invoice.sats > BigInt(limits.maxWithdrawSats)
+            ? `The largest Lightning withdrawal is ${limits.maxWithdrawSats.toLocaleString('en-US')} sats. Withdraw to a Bitcoin address for more.`
+            : invoice.sats + allowance > BigInt(balance)
+              ? `You need ${formatAmount((invoice.sats + allowance).toString(), 8)} BTC.BTC: the amount plus a routing allowance of ${allowance.toString()} sats, most of which usually comes back.`
+              : null;
+  const amountUnits = invoice ? (invoice.sats === null ? null : invoice.sats.toString()) : max ? balance : toUnits(amount, decimals);
   const nothingHeld = BigInt(balance) === 0n;
-  const canReview = Boolean(chosen && destination && amountUnits && BigInt(amountUnits) > 0n && BigInt(amountUnits) <= BigInt(balance));
+  const canReview = Boolean(chosen && destination && amountUnits && BigInt(amountUnits) > 0n && BigInt(amountUnits) <= BigInt(balance)) && !invoiceProblem;
   const sendKind =
     kind === 'transfer' ? 'transfer'
       : kind === 'swap' ? (from === 'custody' ? 'swap-to-market' : 'swap-to-custody')
@@ -90,7 +112,7 @@ export function Send({ state }: { state: UiState }) {
     try {
       if (!amountUnits) throw new Error(`Amount must be a number with at most ${decimals} decimals.`);
       const r = await call<{ txId: string; ok: boolean; error: string | null }>('send', { kind: sendKind, asset: chosen, to: kind === 'swap' ? '' : destination, amount: amountUnits, memo, via: chosen === 'USDT' ? via : undefined });
-      setResult(r.ok ? { txId: r.txId, ok: true, text: kind === 'transfer' ? 'Transferred.' : kind === 'swap' ? (from === 'custody' ? 'Moved to the market: the balance now trades on the book and in escrow.' : 'Moved back into your exchange\'s custody.') : kind === 'wallet' ? 'Withdrawal submitted. The observers pay it out in the next batch; the Wallet tab shows it when it lands.' : from === 'custody' ? 'Withdrawal submitted from your exchange\'s vault; its signer pays it out in the next batch.' : 'Withdrawal submitted. The observers pay it out in the next batch.' } : { txId: r.txId, ok: false, text: `Rejected: ${r.error ?? 'unknown'}` });
+      setResult(r.ok ? { txId: r.txId, ok: true, text: kind === 'transfer' ? 'Transferred.' : kind === 'swap' ? (from === 'custody' ? 'Moved to the market: the balance now trades on the book and in escrow.' : 'Moved back into your exchange\'s custody.') : kind === 'wallet' ? 'Withdrawal submitted. The observers pay it out in the next batch; the Wallet tab shows it when it lands.' : from === 'custody' ? 'Withdrawal submitted from your exchange\'s vault; its signer pays it out in the next batch.' : invoice ? 'Lightning withdrawal submitted. It is paid within seconds; if the payment cannot be routed, the whole amount comes back to your balance.' : 'Withdrawal submitted. The observers pay it out in the next batch.' } : { txId: r.txId, ok: false, text: `Rejected: ${r.error ?? 'unknown'}` });
       setConfirm(false);
       setAmount('');
       setMax(false);
@@ -141,7 +163,11 @@ export function Send({ state }: { state: UiState }) {
             <p className="muted small">Your USDT on Keel is one balance, backed by USDT held on every supported network. It is paid out as {rail?.coin ?? 'USDT'} on {chain ? externalName(network.id, chain) : 'that network'} in one step. A network whose reserve is running low charges a small premium, shown before you confirm; one with plenty charges none.</p>
           </>
         )}
-        {kind === 'withdraw' && <input value={to} placeholder={chain ? `Destination address on ${externalName(network.id, chain)}` : 'Destination address on that chain'} onChange={(e) => setTo(e.target.value.trim())} />}
+        {kind === 'withdraw' && <input value={to} placeholder={chosen === 'BTC.BTC' && from === 'deposit' ? `Bitcoin address, or a Lightning invoice` : chain ? `Destination address on ${externalName(network.id, chain)}` : 'Destination address on that chain'} onChange={(e) => { setTo(e.target.value.trim()); setConfirm(false); }} />}
+        {invoice && !invoiceProblem && invoice.sats !== null && (
+          <p className="muted small">Lightning invoice for <b>{invoice.sats.toLocaleString('en-US')} sats</b>. A routing allowance of {allowance.toString()} sats is set aside on top; what the payment does not use comes back. Paid within seconds.</p>
+        )}
+        {invoiceProblem && <p className="error">{invoiceProblem}</p>}
         {kind === 'swap' && (
           <p className="muted small">
             {from === 'custody'
@@ -157,15 +183,15 @@ export function Send({ state }: { state: UiState }) {
           </div>
         )}
         <div className="row">
-          <input value={max ? formatAmount(balance, decimals) : amount} disabled={max} placeholder={`Amount in ${chosen || 'units'}`} onChange={(e) => setAmount(e.target.value.trim())} />
-          {kind !== 'transfer' && <label className="small"><input type="checkbox" checked={max} disabled={nothingHeld} onChange={(e) => setMax(e.target.checked)} /> Max</label>}
+          <input value={invoice ? (invoice.sats === null ? '' : formatAmount(invoice.sats.toString(), 8)) : max ? formatAmount(balance, decimals) : amount} disabled={max || invoice !== null} title={invoice ? 'The invoice sets the amount' : undefined} placeholder={`Amount in ${chosen || 'units'}`} onChange={(e) => setAmount(e.target.value.trim())} />
+          {kind !== 'transfer' && !invoice && <label className="small"><input type="checkbox" checked={max} disabled={nothingHeld} onChange={(e) => setMax(e.target.checked)} /> Max</label>}
           {kind === 'transfer' && <input value={memo} placeholder="Memo (optional)" onChange={(e) => setMemo(e.target.value)} />}
         </div>
         {confirm ? (
           <div>
             <p className="small">
-              {verb} <b>{max ? formatAmount(balance, decimals) : amount} {chosen}</b> to <code className="small">{destination}</code>
-              {kind === 'swap' ? ` from ${poolName(from)}.` : kind !== 'transfer' ? `. Keel's withdrawal fee and the ${chain ? externalName(network.id, chain) : ''} network fee are taken from the amount.` : '?'}
+              {verb} <b>{invoice?.sats != null ? formatAmount(invoice.sats.toString(), 8) : max ? formatAmount(balance, decimals) : amount} {chosen}</b> to <code className="small">{invoice ? `${destination.slice(0, 24)}…${destination.slice(-8)}` : destination}</code>
+              {invoice ? ` over Lightning. ${allowance.toString()} sats are set aside for routing on top of the amount; the unused part comes back.` : kind === 'swap' ? ` from ${poolName(from)}.` : kind !== 'transfer' ? `. Keel's withdrawal fee and the ${chain ? externalName(network.id, chain) : ''} network fee are taken from the amount.` : '?'}
             </p>
             <div className="row">
               <button disabled={busy} onClick={() => void doSend()}>{busy ? 'Signing…' : 'Confirm'}</button>
@@ -176,7 +202,7 @@ export function Send({ state }: { state: UiState }) {
           <button disabled={!canReview} onClick={() => { setResult(null); setConfirm(true); }}>Review</button>
         )}
         {amount && !max && amountUnits === null && <p className="error">Amount must be a number with at most {decimals} decimals.</p>}
-        {amountUnits && BigInt(amountUnits) > BigInt(balance) && <p className="error">More than you hold {from === 'custody' ? 'in custody' : 'in Keel'}.</p>}
+        {!invoice && amountUnits && BigInt(amountUnits) > BigInt(balance) && <p className="error">More than you hold {from === 'custody' ? 'in custody' : 'in Keel'}.</p>}
         {result && (
           <div className={result.ok ? 'small' : 'error'}>
             <div>{result.text}</div>

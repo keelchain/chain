@@ -21,11 +21,14 @@ set -a; . <(sudo cat /etc/keelchain/checkpoint.env); set +a
 RPC=http://127.0.0.1:${RPC_PORT:-5100}
 KEEL="/opt/keelchain/bin/keel --rpc $RPC --chain-id ${CHAIN_ID:-3}"
 S=$(sudo sed -n 's/^KEEL_OBSERVER_SECRET=//p' /etc/keelchain/observer-0.env)
+# The signing key goes to `keel` through the environment, never on the
+# command line, where every user of the machine could read it.
+export KEEL_SECRET=$S
 ME=$(sudo cat /etc/keelchain/pubkey0)
 j() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
 height() { curl -s $RPC/v1/status | j 'd["height"]'; }
 roles() { curl -s $RPC/v1/gov/roles; }
-send() { $KEEL send --secret "$S" "$@"; }
+send() { $KEEL send "$@"; }
 propose() { # title kind -> id
   local out; out=$(send gov propose "$1" "$2")
   echo "$out" | j 'd["events"][0]["ProposalCreated"]["proposal_id"]' || { echo "$out" >&2; exit 1; }

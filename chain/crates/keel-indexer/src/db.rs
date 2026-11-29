@@ -25,6 +25,7 @@ pub struct SyncState {
     pub chain_id: Option<i64>,
     pub indexed_height: i64,
     pub first_indexed_height: Option<i64>,
+    pub history_from_height: i64,
     pub last_state_hash: Option<String>,
     pub hash_mismatch: Option<(i64, String, String)>,
 }
@@ -80,7 +81,7 @@ impl Db {
     // ---------------- sync state ----------------
 
     pub async fn load_sync_state(&self, network: &str) -> Result<SyncState> {
-        let row = sqlx::query("SELECT chain_id, indexed_height, first_indexed_height, last_state_hash, hash_mismatch_height, hash_mismatch_node, hash_mismatch_stored FROM sync_state WHERE network = $1")
+        let row = sqlx::query("SELECT chain_id, indexed_height, first_indexed_height, history_from_height, last_state_hash, hash_mismatch_height, hash_mismatch_node, hash_mismatch_stored FROM sync_state WHERE network = $1")
             .bind(network)
             .fetch_optional(&self.pool)
             .await?;
@@ -89,6 +90,7 @@ impl Db {
                 chain_id: r.try_get("chain_id")?,
                 indexed_height: r.try_get("indexed_height")?,
                 first_indexed_height: r.try_get("first_indexed_height")?,
+                history_from_height: r.try_get("history_from_height")?,
                 last_state_hash: r.try_get("last_state_hash")?,
                 hash_mismatch: match (
                     r.try_get::<Option<i64>, _>("hash_mismatch_height")?,

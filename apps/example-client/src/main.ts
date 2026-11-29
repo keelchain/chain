@@ -13,7 +13,7 @@ async function showBalances(address: string): Promise<void> {
   const a = await rpc.account(address);
   const rows = (a.balances as { asset: string; account_type: string; balance: string }[]).filter((b) => b.account_type === 'deposit');
   $('balances').innerHTML = rows.length === 0
-    ? '<tr><td class="muted">No balances yet. Ask for testnet KEEL at mohab@keelchain.com or receive a signet deposit from the wallet.</td></tr>'
+    ? '<tr><td class="muted">No balances yet. Claim testnet KEEL at faucet.keelchain.com or receive a signet deposit from the wallet.</td></tr>'
     : rows.map((b) => `<tr><td>${b.asset}</td><td style="text-align:right">${b.balance}</td></tr>`).join('');
 }
 

@@ -634,5 +634,5 @@ client can pin.
 
 ## Getting help
 
-mohab@keelchain.com for roles, API access and partnerships;
-support@keelchain.com for everything else.
+support@keelchain.com for roles, API access, partnerships and everything
+else.

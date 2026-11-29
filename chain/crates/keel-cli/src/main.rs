@@ -41,6 +41,17 @@ enum Cmd {
     Keygen {
         #[arg(long)]
         seed: Option<u64>,
+        /// Write the secret to this file, readable by its owner only, and
+        /// print the address alone: the secret never reaches the terminal.
+        /// The file is what `--secret-file` and `keel-node --key-file` take.
+        #[arg(long)]
+        out: Option<std::path::PathBuf>,
+    },
+    /// The address of a signing key, without printing the key: for a
+    /// secret held in a file or in `KEEL_SECRET`.
+    Address {
+        #[command(flatten)]
+        signer: SignerArgs,
     },
     /// Node status.
     Status,
@@ -60,8 +71,8 @@ enum Cmd {
     Receipt { tx_id: String },
     /// Sign an action and print it as JSON (no submission).
     Sign {
-        #[arg(long)]
-        secret: String,
+        #[command(flatten)]
+        signer: SignerArgs,
         #[arg(long)]
         nonce: Option<u64>,
         #[command(subcommand)]
@@ -69,8 +80,8 @@ enum Cmd {
     },
     /// Sign and submit an action; prints the tx id.
     Send {
-        #[arg(long)]
-        secret: String,
+        #[command(flatten)]
+        signer: SignerArgs,
         #[arg(long)]
         nonce: Option<u64>,
         /// Poll until the receipt is available (seconds, 0 = don't wait).
@@ -84,8 +95,8 @@ enum Cmd {
     /// accounts (a faucet, a validator's operator key) on a network, where
     /// there is no free budget.
     EnsureCapacity {
-        #[arg(long)]
-        secret: String,
+        #[command(flatten)]
+        signer: SignerArgs,
         /// Whole KEEL that must be locked.
         #[arg(long)]
         keel: u64,
@@ -895,6 +906,87 @@ impl Client {
     }
 }
 
+/// Where the signing key comes from. Three ways, safest first:
+/// `--secret-file`, the `KEEL_SECRET` environment variable, `--secret`.
+#[derive(clap::Args, Debug, Clone)]
+struct SignerArgs {
+    /// The signer's secret, 64 hex. On the command line it is visible to
+    /// every user of the machine in the process list while the command
+    /// runs: prefer `--secret-file` or the `KEEL_SECRET` variable. `-`
+    /// reads it from standard input.
+    #[arg(long)]
+    secret: Option<String>,
+    /// A file holding the secret (64 hex), readable by its owner only, as
+    /// `keel keygen --out` writes it.
+    #[arg(long, conflicts_with = "secret")]
+    secret_file: Option<std::path::PathBuf>,
+}
+
+impl SignerArgs {
+    fn keypair(&self) -> anyhow::Result<Keypair> {
+        let secret = if let Some(path) = &self.secret_file {
+            read_secret_file(path)?
+        } else if let Some(secret) = &self.secret {
+            if secret == "-" {
+                let mut line = String::new();
+                std::io::stdin()
+                    .read_line(&mut line)
+                    .context("read the secret from standard input")?;
+                line
+            } else {
+                secret.clone()
+            }
+        } else if let Ok(secret) = std::env::var("KEEL_SECRET") {
+            secret
+        } else {
+            bail!("no signing key: pass --secret-file <file>, set KEEL_SECRET, or pass --secret <hex>")
+        };
+        keypair(secret.trim())
+    }
+}
+
+/// A secret file is refused when anyone but its owner can read it: a key
+/// that others on the machine can read is not a secret.
+fn read_secret_file(path: &std::path::Path) -> anyhow::Result<String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(path)
+            .with_context(|| format!("read {}", path.display()))?
+            .permissions()
+            .mode();
+        if mode & 0o077 != 0 {
+            bail!(
+                "{} is readable by others (mode {:o}): chmod 600 it",
+                path.display(),
+                mode & 0o777
+            );
+        }
+    }
+    std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))
+}
+
+/// Writes a secret to a new file only its owner can read. An existing
+/// file is never overwritten: that would destroy a key.
+fn write_secret_file(path: &std::path::Path, secret: &str) -> anyhow::Result<()> {
+    use std::io::Write as _;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path).with_context(|| {
+        format!(
+            "create {} (an existing file is never overwritten)",
+            path.display()
+        )
+    })?;
+    writeln!(file, "{secret}")?;
+    Ok(())
+}
+
 fn keypair(secret: &str) -> anyhow::Result<Keypair> {
     let bytes = hex::decode(secret).context("secret must be hex")?;
     let secret: [u8; 32] = bytes
@@ -950,7 +1042,8 @@ fn main() -> anyhow::Result<()> {
         Cmd::GenesisFromExport(_) | Cmd::GenesisBuild(_) | Cmd::Load(_) => {
             unreachable!("handled above")
         }
-        Cmd::Keygen { seed } => {
+        Cmd::Address { signer } => println!("{}", signer.keypair()?.address().to_hex()),
+        Cmd::Keygen { seed, out } => {
             let kp = match seed {
                 Some(s) => Keypair::from_seed(s),
                 None => {
@@ -959,10 +1052,19 @@ fn main() -> anyhow::Result<()> {
                     Keypair::from_secret(secret)
                 }
             };
-            println!(
-                "{}",
-                json!({ "address": kp.address().to_hex(), "secret": hex::encode(kp.secret_bytes()) })
-            );
+            match out {
+                Some(path) => {
+                    write_secret_file(&path, &hex::encode(kp.secret_bytes()))?;
+                    println!(
+                        "{}",
+                        json!({ "address": kp.address().to_hex(), "secret_file": path })
+                    );
+                }
+                None => println!(
+                    "{}",
+                    json!({ "address": kp.address().to_hex(), "secret": hex::encode(kp.secret_bytes()) })
+                ),
+            }
         }
         Cmd::Status => println!(
             "{}",
@@ -999,11 +1101,11 @@ fn main() -> anyhow::Result<()> {
             serde_json::to_string_pretty(&client.get(&format!("/v1/receipts/{tx_id}"))?)?
         ),
         Cmd::Sign {
-            secret,
+            signer,
             nonce,
             action,
         } => {
-            let kp = keypair(&secret)?;
+            let kp = signer.keypair()?;
             let nonce = match nonce {
                 Some(n) => n,
                 None => client.nonce(&kp.address())?,
@@ -1012,12 +1114,12 @@ fn main() -> anyhow::Result<()> {
             println!("{}", serde_json::to_string(&sa)?);
         }
         Cmd::Send {
-            secret,
+            signer,
             nonce,
             wait,
             action,
         } => {
-            let kp = keypair(&secret)?;
+            let kp = signer.keypair()?;
             let nonce = match nonce {
                 Some(n) => n,
                 None => client.nonce(&kp.address())?,
@@ -1025,8 +1127,8 @@ fn main() -> anyhow::Result<()> {
             let sa = SignedAction::sign(&kp, nonce, cli.chain_id, build_action(action)?);
             submit(&client, &sa, wait)?;
         }
-        Cmd::EnsureCapacity { secret, keel, wait } => {
-            let kp = keypair(&secret)?;
+        Cmd::EnsureCapacity { signer, keel, wait } => {
+            let kp = signer.keypair()?;
             let address = kp.address();
             let account = client.get(&format!("/v1/accounts/{}", address.to_hex()))?;
             let locked: Amount = account["budget"]["locked"]

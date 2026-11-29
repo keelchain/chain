@@ -58,7 +58,9 @@ EXAMPLES = {
     "keel genesis-build": "--validator <consensus key>:<address>:1000000000000 --observer <address> --attester <address> --fund <address>:KEEL:5000000000 --out genesis.json",
     "keel load": "--accounts 100 --per-account 200 --threads 16",
     "keel book": "BTC-USDT --depth 10",
-    "keel ensure-capacity": "--secret $KEEL_SECRET --keel 100",
+    "keel ensure-capacity": "--keel 100",
+    "keel keygen": "--out validator.key",
+    "keel address": "--secret-file validator.key",
     "order place": "BTC-USDT sell --price 65000000000 --quantity 100000",
     "offer create": OFFER,
     "offer update": "12 " + OFFER,
@@ -90,7 +92,7 @@ EXAMPLES = {
     "lightning sweep": "<bitcoin tx id> 1000000",
     "liquidity deposit": "USDT 1000000000",
     "liquidity withdraw": "1000000",
-    "keel-node": "--me 0@3000 --participants 0,1,2,3 --devnet --storage-dir /var/lib/keel/0",
+    "keel-node": "--key-file /etc/keelchain/consensus.key --port 3000 --advertise <public ip>:3000 --genesis genesis.json --storage-dir /var/lib/keel",
     "keel-observer run": "--config observer.toml",
     "keel-observer dev-signer": "--seed 1 --listen 127.0.0.1:7300",
     "keel-observer addresses": "--config observer.toml --chain TRON",
@@ -130,7 +132,9 @@ def walk(binary, path, out):
 
 def example(binary, path, text):
     action = binary == "keel" and path[:1] in (["send"], ["sign"])
-    prefix = f"keel {path[0]} --secret $KEEL_SECRET" if action else binary
+    # The signing key comes from KEEL_SECRET or --secret-file (see the top of
+    # the page), so an example is the command alone.
+    prefix = f"keel {path[0]}" if action else binary
     key = " ".join(path[1:]) if action else " ".join([binary] + path)
     if key in EXAMPLES:
         rest = path[1:] if action else path
@@ -140,9 +144,6 @@ def example(binary, path, text):
     u = re.sub(r"\s*\[OPTIONS\]", "", u)
     u = re.sub(r"\[[A-Z_]+\](\.\.\.)?", "", u)
     u = re.sub(r"<([A-Z_]+)>(\.\.\.)?", lambda m: SAMPLE.get(m.group(1), "<" + m.group(1).lower().replace("_", " ") + ">"), u)
-    # The usage line of a nested `keel send` / `keel sign` command leaves out the key its parent needs.
-    if action and "--secret" not in u:
-        u = u.replace(f"keel {path[0]}", prefix, 1)
     return re.sub(r"\s+", " ", u).strip()
 
 
@@ -158,14 +159,19 @@ def render():
         "",
         "- **Amounts are whole numbers in smallest units.** 1 KEEL is 1,000,000",
         "  orcas and 1 USDT is 1,000,000, so `1000000` is one of either.",
-        "- **`keel send` signs an action and submits it.** It takes the signer's",
-        "  key as `--secret` (64 hex), the node as `--rpc` and the chain as",
-        "  `--chain-id`; with `--wait <seconds>` it prints the receipt instead of",
-        "  the transaction id. `endpoints.md` has each network's values: `--rpc",
-        "  $KEEL_RPC --chain-id $KEEL_CHAIN_ID`. The examples below leave both out.",
-        "- **The secret is an argument**, so it is visible in the machine's process",
-        "  list while the command runs. Keep it in a variable (`$KEEL_SECRET`), not",
-        "  in a script, and run it only on a machine you trust.",
+        "- **`keel send` signs an action and submits it.** It takes the node as",
+        "  `--rpc` and the chain as `--chain-id`; with `--wait <seconds>` it prints",
+        "  the receipt instead of the transaction id. `endpoints.md` has each",
+        "  network's values: `--rpc $KEEL_RPC --chain-id $KEEL_CHAIN_ID`. The",
+        "  examples below leave both out.",
+        "- **The signing key is not typed on the command line.** `keel send`,",
+        "  `keel sign` and `keel ensure-capacity` take it, in this order, from",
+        "  `--secret-file <file>` (a file only its owner can read, as `keel keygen",
+        "  --out <file>` writes it), from the `KEEL_SECRET` environment variable, or",
+        "  from `--secret <hex>`. Anything on a command line is visible to every",
+        "  user of the machine while the command runs, so `--secret` is for a",
+        "  devnet; `--secret -` reads the key from standard input. The examples",
+        "  below assume `KEEL_SECRET` is set or `--secret-file` is added.",
         "",
         "Each entry is the command's own description, an example with sample",
         "values, and the program's usage and options word for word.",

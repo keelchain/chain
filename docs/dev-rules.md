@@ -2,6 +2,19 @@
 
 Read `plan.md` first. These rules keep parallel work from colliding.
 
+## Branches
+
+- **`bleeding-edge`** is where work lands. Every push to it deploys the
+  testnet.
+- **`main`** is what mainnet runs. Nothing deploys when it is pushed: a
+  mainnet deploy is started by hand from `main` into the `mainnet`
+  environment, which has required reviewers, and it can never reset the
+  chain. `main` moves only by merging a commit of `bleeding-edge` that has
+  run on the testnet, and what it carries reaches the network as an
+  upgrade (below): a release, a vote naming its version and a height.
+- A fix needed on mainnet first goes to `main` and is merged back into
+  `bleeding-edge` the same day, so the two never drift apart.
+
 ## Ownership
 - One crate or one `keel-vm/src/modules/<name>.rs` per workstream. Do not edit
   another workstream's files.

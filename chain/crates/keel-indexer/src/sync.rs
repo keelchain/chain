@@ -57,6 +57,9 @@ impl Indexer {
         self.status
             .indexed_height
             .store(st.indexed_height as u64, Ordering::Relaxed);
+        self.status
+            .history_from_height
+            .store(st.history_from_height.max(0) as u64, Ordering::Relaxed);
         self.status.first_indexed_height.store(
             st.first_indexed_height.unwrap_or(0) as u64,
             Ordering::Relaxed,
@@ -218,8 +221,29 @@ impl Indexer {
         Ok(Some(lo))
     }
 
+    /// Moves history older than the retention window to files.
+    async fn archive_old_history(&self) {
+        let Some(retention) = &self.cfg.retention else {
+            return;
+        };
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        match crate::retention::run_once(&self.db, &self.cfg.network, retention, now_ms).await {
+            Ok(Some(from)) => self
+                .status
+                .history_from_height
+                .store(from, Ordering::Relaxed),
+            Ok(None) => {}
+            Err(e) => warn!(%e, "archiving old history failed; nothing was deleted"),
+        }
+    }
+
     /// `--backfill-from`: re-fetch every height without a block row.
     async fn fill_holes(&self, from: u64) {
+        // Heights whose history was archived are not holes.
+        let from = from.max(self.status.history_from_height.load(Ordering::Relaxed));
         let indexed = self.status.indexed_height.load(Ordering::Relaxed);
         if indexed <= from {
             return;
@@ -557,6 +581,12 @@ impl Indexer {
 
     async fn periodic(&self) {
         let mut tick = 0u64;
+        // Ten minutes between retention passes; a test asks for less.
+        let retention_every = std::env::var("KEEL_INDEXER_RETENTION_EVERY_SECS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .filter(|v| *v >= 5 && v.is_multiple_of(5))
+            .unwrap_or(600);
         loop {
             tokio::time::sleep(Duration::from_secs(5)).await;
             tick += 5;
@@ -570,6 +600,13 @@ impl Indexer {
             }
             if tick.is_multiple_of(60) {
                 self.snapshot_validators().await;
+            }
+            // Retention: every ten minutes, and never while catching up,
+            // when the newest rows are not the newest blocks yet.
+            if tick.is_multiple_of(retention_every)
+                && !self.status.backfilling.load(Ordering::Relaxed)
+            {
+                self.archive_old_history().await;
             }
         }
     }

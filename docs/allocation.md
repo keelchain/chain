@@ -58,9 +58,11 @@ split is part of its genesis and cannot be changed on it.
   So the grants have to be in the genesis, or a grant proposal has to be
   added to the chain before the reserve can be used.
 
-The list of grantee addresses and each one's share is not decided yet.
-It has to be before mainnet's genesis is built; otherwise the whole 15%
-sits in the reserve.
+The grants are given when the genesis is built
+(`keel genesis-build --allocation default --team <address>:<share>`, one
+per grantee, each share in basis points of the team bucket). A mainnet
+genesis is refused unless the shares add up to the whole bucket, so
+nothing is left in the reserve.
 
 ## Liquidity: 10%
 
@@ -116,12 +118,55 @@ pays a fee, at the moment the fee is paid.
   the exchange, which pays the plan and usage fees, that earns it.
 - **Cap:** 5,250,000,000 KEEL, which is $525,000,000 of fees at this rate.
   After that no more is minted.
-- **Promised awards:** KEEL the platform had already promised to users
-  before the chain started is paid at genesis, line by line, out of this
-  share, and reduces the cap by the same amount.
+- **KEEL handed out at genesis comes out of this share.** See the next
+  section: it lowers this cap by the same amount.
 
 A quiet chain mints none of this. A busy one pays the people making it
 busy.
+
+## KEEL handed out at genesis, and where the number is published
+
+Three things put KEEL into accounts at the first block, outside the
+buckets above. All three are charged to the community share, so they lower
+what the community reward can ever mint by exactly their sum, and the cap
+holds to the orca:
+
+| What | Why it exists | In circulation at once? |
+|---|---|---|
+| **Promised awards** | KEEL the platform had promised to users before the chain started, paid line by line | Yes |
+| **Operating floats** | A small balance for each host's operating account, so it can pay for its own actions | Yes |
+| **Validator bonds** | The bond each first validator starts with | No: bonded, and returned only after unbonding |
+
+These are not estimates and not a policy: they are entries in the genesis
+file. Every network publishes, beside its genesis and under the same hash:
+
+- **the genesis file**, which lists each credit by address and amount;
+- **a supply statement** (`genesis-supply.json`, written by `keel
+  genesis-build --supply-out`): the total at the first block, each bucket,
+  each credit by address, the bonds, and the two caps left to mint. The
+  statement adds up to the cap exactly, and a test in the code holds it to
+  that.
+
+For mainnet the figures do not exist until its genesis is built, and they
+are published with it, before the network starts. Until then this page
+cannot state them, and anything else would be a guess. What is fixed in
+advance is the rule: the deploy refuses to build a mainnet genesis without
+the allocation, without every team grant, and without the operating float
+being stated explicitly.
+
+### What is liquid at launch
+
+| | Share | Can it be sold on day one? |
+|---|---|---|
+| Treasury | 25% | Only by a passed vote |
+| Team | 15% | No: nothing for a year, then vesting |
+| Liquidity | 10% | It is the house market maker's inventory: it is offered on the order book at the house's quotes, not held by anyone |
+| Genesis credits (awards and floats) | published with the genesis | Yes |
+| Validator and community rewards | 50% | Not yet minted |
+
+So the float a holder can actually sell at launch is the genesis credits,
+plus whatever the house maker sells into bids. That is why the credits are
+published as a number.
 
 ## What reduces the supply
 

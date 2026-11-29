@@ -56,9 +56,20 @@ const MAX_MESSAGE_SIZE: u32 = 8 * 1024 * 1024;
 #[derive(Parser, Debug)]
 #[command(name = "keel-node", version, about = "Keelchain validator")]
 struct Args {
-    /// `<seed>@<port>`: this validator's key seed and listen port.
-    #[arg(long)]
-    me: String,
+    /// `<seed>@<port>`: a key derived from a small number, and the listen
+    /// port. For a devnet or a test network only: such a key can be
+    /// guessed, and the node refuses it on mainnet. A real node takes
+    /// `--key-file` and `--port`.
+    #[arg(long, conflicts_with_all = ["key_file", "port"])]
+    me: Option<String>,
+    /// File holding this node's consensus key: a 32-byte ed25519 secret as
+    /// 64 hex characters, readable by its owner only (`keel keygen --out`
+    /// writes one). With `--port`.
+    #[arg(long, requires = "port")]
+    key_file: Option<PathBuf>,
+    /// The p2p listen port, with `--key-file`.
+    #[arg(long, requires = "key_file")]
+    port: Option<u16>,
     /// Every validator's consensus key, including this one: a key seed
     /// (devnet) or a 64-hex ed25519 public key. Omit with `--genesis` to
     /// take the set from the genesis file's validators.
@@ -133,11 +144,18 @@ struct Args {
     /// Write a state snapshot every N blocks.
     #[arg(long, default_value_t = 200)]
     snapshot_interval: u64,
-    /// Keep only this many blocks of journal below the newest snapshot and
-    /// delete older segments (0 = keep the full history). Validators keep
-    /// everything; a follower can prune.
+    /// Keep this many blocks of history below the newest snapshot and
+    /// delete older segments (0 = keep the full history). A node needs no
+    /// history to follow or to validate: it runs on the current state. Set
+    /// it on validators; leave it at 0 on the archive nodes, which are what
+    /// the indexer and anyone re-verifying the chain read from.
     #[arg(long, default_value_t = 0)]
     retain_blocks: u64,
+    /// Compress history segments older than this many blocks, in place (0
+    /// = never). Old blocks and receipts still read the same, a little
+    /// slower, and take a fraction of the room. For archive nodes.
+    #[arg(long, default_value_t = 0)]
+    compress_after_blocks: u64,
     /// Consensus epoch length in blocks (default: the staking module's
     /// `epoch_length_blocks`, so validator-set changes line up).
     #[arg(long)]
@@ -192,6 +210,68 @@ fn parse_key(s: &str) -> anyhow::Result<PublicKey> {
     Ok(PrivateKey::from_seed(seed).public_key())
 }
 
+/// This node's consensus key and p2p port: from `--key-file` and
+/// `--port`, or from `--me <seed>@<port>` on a network that is not mainnet.
+/// The seed is returned when there is one, for the devnet account it also
+/// derives.
+fn identity(args: &Args) -> anyhow::Result<(PrivateKey, u16, Option<u64>)> {
+    if let (Some(path), Some(port)) = (&args.key_file, args.port) {
+        return Ok((read_key_file(path)?, port, None));
+    }
+    let me = args.me.as_deref().ok_or_else(|| {
+        anyhow::anyhow!(
+            "pass --key-file <file> --port <port> (or, on a devnet, --me <seed>@<port>)"
+        )
+    })?;
+    let (seed, port) = me
+        .split_once('@')
+        .ok_or_else(|| anyhow::anyhow!("--me must be <seed>@<port>"))?;
+    let seed: u64 = seed.parse().map_err(|_| {
+        anyhow::anyhow!("--me: the seed is a number; a real key goes in --key-file")
+    })?;
+    let port: u16 = port
+        .parse()
+        .map_err(|_| anyhow::anyhow!("--me: bad port"))?;
+    if args
+        .external_network
+        .as_deref()
+        .is_some_and(|n| n.eq_ignore_ascii_case("mainnet"))
+    {
+        anyhow::bail!(
+            "--me <seed> derives the key from a number anyone can guess; on mainnet use --key-file"
+        );
+    }
+    Ok((PrivateKey::from_seed(seed), port, Some(seed)))
+}
+
+/// Reads a consensus key file: 64 hex characters of an ed25519 secret, in
+/// a file nobody but its owner can read.
+fn read_key_file(path: &std::path::Path) -> anyhow::Result<PrivateKey> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(path)
+            .map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?
+            .permissions()
+            .mode();
+        anyhow::ensure!(
+            mode & 0o077 == 0,
+            "{} is readable by others (mode {:o}): chmod 600 it",
+            path.display(),
+            mode & 0o777
+        );
+    }
+    let text =
+        std::fs::read_to_string(path).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
+    let bytes =
+        hex::decode(text.trim()).map_err(|_| anyhow::anyhow!("{}: not hex", path.display()))?;
+    let secret: [u8; 32] = bytes.try_into().map_err(|_| {
+        anyhow::anyhow!("{}: a key is 32 bytes (64 hex characters)", path.display())
+    })?;
+    keel_consensus::types::private_key_from_secret(&secret)
+        .ok_or_else(|| anyhow::anyhow!("{}: not an ed25519 secret", path.display()))
+}
+
 fn genesis_of(args: &Args) -> anyhow::Result<Genesis> {
     match (&args.genesis, args.devnet) {
         (Some(path), _) => {
@@ -230,19 +310,22 @@ fn load_genesis(genesis: Genesis, storage: &std::path::Path) -> anyhow::Result<S
 
 fn main() {
     let args = Args::parse();
-    let (seed, port) = args.me.split_once('@').expect("--me must be <seed>@<port>");
-    let signer = PrivateKey::from_seed(seed.parse().expect("seed"));
-    let port: u16 = port.parse().expect("port");
+    let (signer, port, seed) = identity(&args).unwrap_or_else(|e| {
+        eprintln!("keel-node: {e}");
+        std::process::exit(2);
+    });
     let me = signer.public_key();
     let rpc_port = args.rpc_port.unwrap_or(port + 2000);
     let rpc_listen = args.rpc_listen;
     if args.print_identity {
-        let seed: u64 = seed.parse().expect("seed");
+        // A seed also derives an account (the devnet's validator account).
+        // A key file is the consensus key and nothing else: the
+        // validator's account is a separate key, kept off this machine.
         println!(
             "{}",
             serde_json::json!({
                 "consensus_key": hex::encode(me.as_ref()),
-                "address": Keypair::from_seed(seed).address().to_hex(),
+                "address": seed.map(|s| Keypair::from_seed(s).address().to_hex()),
             })
         );
         return;
@@ -339,13 +422,14 @@ fn main() {
             .expect("state sync");
     }
     let genesis = load_genesis(genesis_doc, &storage_dir).expect("genesis");
-    let (machine, shared) = machine::VmMachine::open(
+    let (mut machine, shared) = machine::VmMachine::open(
         &storage_dir.join("vm"),
         genesis,
         args.snapshot_interval,
         args.retain_blocks,
     )
     .expect("open vm storage");
+    machine.set_compress_after(args.compress_after_blocks);
     let genesis_hash = hex::encode(shared.state.lock().expect("state").last_hash);
     let blocks_per_epoch = args.blocks_per_epoch.unwrap_or_else(|| {
         shared

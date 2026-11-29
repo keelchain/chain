@@ -5,7 +5,9 @@ Wants=network-online.target
 
 [Service]
 EnvironmentFile=/etc/keelchain/validator-%i.env
-ExecStart=/opt/keelchain/bin/keel-node --me ${SEED}@${P2P_PORT} --advertise ${ADVERTISE} --genesis /opt/keelchain/genesis.json --storage-dir /var/lib/keelchain/validator-%i --rpc-listen ${RPC_LISTEN} --rpc-port ${RPC_PORT} --external-network ${EXTERNAL_NETWORK} $BOOTSTRAP_ARGS $EXTRA_ARGS
+# KEY_ARGS is `--key-file <file> --port <port>` (separate keys) or, on a
+# test network, `--me <seed>@<port>`; the deploy writes it.
+ExecStart=/opt/keelchain/bin/keel-node $KEY_ARGS --advertise ${ADVERTISE} --genesis /opt/keelchain/genesis.json --storage-dir /var/lib/keelchain/validator-%i --rpc-listen ${RPC_LISTEN} --rpc-port ${RPC_PORT} --external-network ${EXTERNAL_NETWORK} $BOOTSTRAP_ARGS $EXTRA_ARGS
 Restart=always
 RestartSec=3
 LimitNOFILE=65536

@@ -21,7 +21,12 @@ ENVF=$D/deploy.env
 set -a; . "$ENVF"; set +a
 shred -u "$ENVF" 2>/dev/null || rm -f "$ENVF"
 
-: "${HOST_INDEX:?}" "${HOSTS_JSON:?}" "${KEEL_VALIDATOR_SEED:?}"
+: "${HOST_INDEX:?}" "${HOSTS_JSON:?}"
+# Keys come from this host's own key folder (placed there by the operator),
+# or, on a test network, from the deploy (a consensus key or a seed).
+KEYDIR=/etc/keelchain/keys
+[ -n "${KEEL_CONSENSUS_KEY:-}" ] || [ -n "${KEEL_VALIDATOR_SEED:-}" ] || sudo test -s "$KEYDIR/consensus.key" \
+  || { echo "this host has no key: install its keys (infra/mainnet/keys.sh install), or on a test network set KEEL_VALIDATOR_SEED"; exit 1; }
 N=$HOST_INDEX
 CHAIN_ID=${KEEL_CHAIN_ID:-3}
 EXT=${KEEL_EXTERNAL_NETWORK:-signet}
@@ -58,16 +63,57 @@ for b in keel-node keel-indexer keel-observer keel keel-tss; do sudo install -m 
 sudo install -m 755 "$D/infra/testnet/btc-checkpoint.sh" /opt/keelchain/btc-checkpoint.sh
 sudo install -m 755 "$D/infra/testnet/onboard-client.sh" /opt/keelchain/onboard-client.sh
 sudo install -m 755 "$D/infra/testnet/tss-ceremony.sh" /opt/keelchain/tss-ceremony.sh
-for s in backup.sh restore.sh keel-probe.sh keel-vote.sh soak-report.sh; do sudo install -m 755 "$D/infra/testnet/$s" "/opt/keelchain/$s"; done
+for s in backup.sh restore.sh keel-probe.sh keel-vote.sh soak-report.sh lightning.sh; do sudo install -m 755 "$D/infra/testnet/$s" "/opt/keelchain/$s"; done
 
 log "identity"
-ACCT=$("$BIN/keel" keygen --seed "$KEEL_VALIDATOR_SEED")
-ADDR=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["address"])' "$ACCT")
-SECRET=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["secret"])' "$ACCT")
-unset ACCT
+if [ -z "${KEEL_CONSENSUS_KEY:-}" ] && [ -z "${KEEL_VALIDATOR_SEED:-}" ]; then
+  # Keys on this host only. The operator put them in $KEYDIR over SSH; the
+  # deploy and GitHub never held them. The observer reads its key from its
+  # environment file, written here from the key file.
+  KEYS=host
+  sudo test -s "$KEYDIR/observer.key" || { echo "$KEYDIR/observer.key is missing: run infra/mainnet/keys.sh install for this host"; exit 1; }
+  sudo chmod 700 "$KEYDIR"; sudo chmod 600 "$KEYDIR"/*
+  ADDR=$(sudo "$BIN/keel" address --secret-file "$KEYDIR/observer.key")
+  SECRET=$(sudo cat "$KEYDIR/observer.key" | tr -d '[:space:]')
+  KEY_ARGS="--key-file $KEYDIR/consensus.key --port ${KEEL_P2P_PORT:-3000}"
+  # The signer set's passphrase and transport key, when the deploy was not
+  # given them.
+  [ -n "${KEEL_TSS_PASSPHRASE:-}" ] || KEEL_TSS_PASSPHRASE=$(sudo cat "$KEYDIR/tss-passphrase" 2>/dev/null || true)
+  [ -n "${KEEL_TSS_SECRET:-}" ] || KEEL_TSS_SECRET=$(sudo cat "$KEYDIR/tss-transport.key" 2>/dev/null || true)
+  [ -n "${WG_PRIVATE_KEY:-}" ] || WG_PRIVATE_KEY=$(sudo cat "$KEYDIR/wireguard.key" 2>/dev/null || true)
+elif [ -n "${KEEL_CONSENSUS_KEY:-}" ]; then
+  # Separate keys: the consensus key signs blocks and nothing else, the
+  # observer key is this host's operating account, and the validator
+  # account (bond, rewards, votes) is a key this host never sees.
+  KEYS=separate
+  : "${KEEL_OBSERVER_SECRET:?a host with KEEL_CONSENSUS_KEY needs KEEL_OBSERVER_SECRET}"
+  # A secret pasted with a line ending is still the same key.
+  SECRET=$(printf '%s' "$KEEL_OBSERVER_SECRET" | tr -d '[:space:]')
+  KEEL_CONSENSUS_KEY=$(printf '%s' "$KEEL_CONSENSUS_KEY" | tr -d '[:space:]')
+  ADDR=$(KEEL_SECRET="$SECRET" "$BIN/keel" address)
+  printf '%s\n' "$KEEL_CONSENSUS_KEY" | root_write 600 "$ETC/consensus-$N.key"
+  KEY_ARGS="--key-file $ETC/consensus-$N.key --port ${KEEL_P2P_PORT:-3000}"
+else
+  # One seed for everything: a test network only.
+  KEYS=seed
+  ACCT=$("$BIN/keel" keygen --seed "$KEEL_VALIDATOR_SEED")
+  ADDR=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["address"])' "$ACCT")
+  SECRET=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["secret"])' "$ACCT")
+  unset ACCT
+  sudo rm -f "$ETC/consensus-$N.key"
+  KEY_ARGS="--me $KEEL_VALIDATOR_SEED@${KEEL_P2P_PORT:-3000}"
+fi
+unset KEEL_CONSENSUS_KEY KEEL_OBSERVER_SECRET
+if [ "$EXT" = mainnet ]; then
+  # What a mainnet host must not be, checked before anything is changed.
+  [ "$KEYS" = host ] || { echo "mainnet: this host's keys came from GitHub ($KEYS). On mainnet keys live on the host only: infra/mainnet/keys.sh install, then delete the GitHub secrets"; exit 1; }
+  [ "$SIGNER_MODE" = tss ] || { echo "mainnet: KEEL_SIGNER_MODE must be tss; the local signer holds the whole vault key on this host"; exit 1; }
+  [ -n "${AGE_RECIPIENT:-}" ] || { echo "mainnet: AGE_RECIPIENT is required, so the backup of this host's keys is encrypted"; exit 1; }
+  [ -z "${KEEL_FAUCET_SECRET:-}" ] || { echo "mainnet: there is no faucet; unset KEEL_FAUCET_SECRET"; exit 1; }
+fi
 EXPECTED=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[int(sys.argv[2])]["address"])' "$D/identities.json" "$N")
-[ "$ADDR" = "$EXPECTED" ] || { echo "this host's seed derives $ADDR but the release expects $EXPECTED for host $N"; exit 1; }
-echo "validator / observer account: $ADDR"
+[ "$ADDR" = "$EXPECTED" ] || { echo "this host's key gives $ADDR but the release expects $EXPECTED for host $N"; exit 1; }
+echo "observer / operating account: $ADDR (keys: $KEYS)"
 
 if [ "$NHOSTS" -gt 1 ] && [ -n "${WG_PRIVATE_KEY:-}" ]; then
   log "wireguard mesh"
@@ -115,15 +161,18 @@ peers = [f"{ids[i]['consensus_key']}@{h['ip']}:{port}" for i, h in enumerate(hos
 print("--bootstrappers " + ",".join(peers) if peers else "")
 PY
 )
-printf 'SEED=%s\nP2P_PORT=%s\nADVERTISE=%s:%s\nRPC_LISTEN=127.0.0.1\nRPC_PORT=%s\nEXTERNAL_NETWORK=%s\nBOOTSTRAP_ARGS=%s\nEXTRA_ARGS=%s\n' \
-  "$KEEL_VALIDATOR_SEED" "$P2P_PORT" "$MY_IP" "$P2P_PORT" "$RPC_PORT" "$EXT" "$BOOT" "${KEEL_NODE_EXTRA_ARGS:-}" | root_write 600 "$ETC/validator-$N.env"
+printf 'KEY_ARGS=%s\nP2P_PORT=%s\nADVERTISE=%s:%s\nRPC_LISTEN=127.0.0.1\nRPC_PORT=%s\nEXTERNAL_NETWORK=%s\nBOOTSTRAP_ARGS=%s\nEXTRA_ARGS=%s\n' \
+  "$KEY_ARGS" "$P2P_PORT" "$MY_IP" "$P2P_PORT" "$RPC_PORT" "$EXT" "$BOOT" "${KEEL_NODE_EXTRA_ARGS:-}" | root_write 600 "$ETC/validator-$N.env"
 printf 'KEEL_OBSERVER_SECRET=%s\n' "$SECRET" | root_write 600 "$ETC/observer-$N.env"
 if [ "$IS_HOST0" = true ]; then
   # The faucet key: the KEEL_FAUCET_SECRET secret, or one generated on the
   # box (`/etc/keelchain/faucet.env`, root-only) so the key never leaves it.
   FAUCET=${KEEL_FAUCET_SECRET:-$(sudo sed -n 's/^KEEL_FAUCET_SECRET=//p' "$ETC/faucet.env" 2>/dev/null || true)}
-  printf 'DATABASE_URL=%s\nKEEL_NODE_RPC=%s\nKEEL_INDEXER_LISTEN=127.0.0.1:%s\nKEEL_NETWORK=testnet\nKEEL_EXTERNAL_NETWORK=%s\nKEEL_FAUCET_SECRET=%s\nKEEL_FAUCET_KEEL=%s\nKEEL_FAUCET_USDT=%s\nKEEL_FAUCET_COOLDOWN_SECS=%s\nKEEL_FAUCET_IP_PER_DAY=%s\nKEEL_EXPLORER_URL=%s\n' \
-    "${INDEXER_DATABASE_URL:?}" "$RPC" "$IDX_PORT" "$EXT" "$FAUCET" "${KEEL_FAUCET_KEEL:-100}" "${KEEL_FAUCET_USDT:-100}" "${KEEL_FAUCET_COOLDOWN_SECS:-86400}" "${KEEL_FAUCET_IP_PER_DAY:-5}" "${KEEL_EXPLORER_URL:-https://testnet.keelchain.com}" | root_write 600 "$ETC/indexer.env"
+  printf 'DATABASE_URL=%s\nKEEL_NODE_RPC=%s\nKEEL_INDEXER_LISTEN=127.0.0.1:%s\nKEEL_NETWORK=testnet\nKEEL_EXTERNAL_NETWORK=%s\nKEEL_FAUCET_SECRET=%s\nKEEL_FAUCET_KEEL=%s\nKEEL_FAUCET_USDT=%s\nKEEL_FAUCET_COOLDOWN_SECS=%s\nKEEL_FAUCET_IP_PER_DAY=%s\nKEEL_EXPLORER_URL=%s\nKEEL_INDEXER_RETAIN_DAYS=%s\nKEEL_INDEXER_ARCHIVE_DIR=%s\n' \
+    "${INDEXER_DATABASE_URL:?}" "$RPC" "$IDX_PORT" "$EXT" "$FAUCET" "${KEEL_FAUCET_KEEL:-100}" "${KEEL_FAUCET_USDT:-100}" "${KEEL_FAUCET_COOLDOWN_SECS:-86400}" "${KEEL_FAUCET_IP_PER_DAY:-5}" "${KEEL_EXPLORER_URL:-https://testnet.keelchain.com}" "${KEEL_INDEXER_RETAIN_DAYS:-0}" "$LIB/archive" | root_write 600 "$ETC/indexer.env"
+  # Where history older than the retention window is written (nginx serves
+  # it read-only at /archive/).
+  sudo install -d -m 755 "$LIB/archive"
   unset FAUCET KEEL_FAUCET_SECRET
 fi
 # Bitcoin RPC: host 0 runs bitcoind on loopback and on its WireGuard address;
@@ -171,6 +220,8 @@ if [ "$SIGNER_MODE" = tss ]; then
   printf 'KEEL_TSS_PASSPHRASE=%s\nKEEL_TSS_SECRET=%s\nTSS_INDEX=%s\nTSS_N=%s\nTSS_T=%s\nTSS_PEERS=%s\nTSS_HTTP=127.0.0.1:%s\n' \
     "$KEEL_TSS_PASSPHRASE" "$KEEL_TSS_SECRET" "$N" "$NHOSTS" "$THRESHOLD" "$TSS_PEERS" "$TSS_HTTP" | root_write 600 "$ETC/tss-$N.env"
 fi
+# The Lightning step below needs the Bitcoin RPC password once more.
+LN_BTC_PASSWORD=""; [ "${KEEL_LIGHTNING:-}" = 1 ] && LN_BTC_PASSWORD=$BITCOIN_RPC_PASSWORD
 unset SECRET KEEL_SIGNER_SEED BITCOIN_RPC_PASSWORD INDEXER_DATABASE_URL KEEL_TSS_PASSPHRASE KEEL_TSS_SECRET
 
 log "units"
@@ -207,13 +258,29 @@ if [ "$SIGNER_MODE" = tss ]; then
   # Starts only once the ceremony wrote the share (ConditionPathExists).
   sudo systemctl restart "keel-tss@$N" 2>/dev/null || true
 fi
+# Lightning (KEEL_LIGHTNING=1, host 0): an LND node beside the observer.
+# Nothing here can fail the deploy: a host whose Lightning node is not
+# ready runs exactly as before, without the [lightning] section.
+if [ "${KEEL_LIGHTNING:-}" = 1 ] && [ "$IS_HOST0" = true ]; then
+  log "lightning"
+  # Settings go to the script through the environment, so the Bitcoin RPC
+  # password is never an argument.
+  ln() { EXTERNAL_NETWORK=$EXT BITCOIN_RPC_URL=$BTC_URL BITCOIN_RPC_USER=${BITCOIN_RPC_USER:-keel} BITCOIN_RPC_PASSWORD=$LN_BTC_PASSWORD LND_ALIAS=${KEEL_LIGHTNING_ALIAS:-keel-$EXT} /opt/keelchain/lightning.sh "$@"; }
+  if ln install && ln configure && ln bring-up && ln ready; then
+    ln observer-section | sudo tee -a "$ETC/observer-$N.toml" >/dev/null
+    ln status
+  else
+    echo "lightning: the node is not ready; the observer runs without it (see: journalctl -u keel-lnd, /opt/keelchain/lightning.sh status)"
+  fi
+fi
+unset LN_BTC_PASSWORD
 sudo systemctl restart "keel-observer@$N"
 # A network has no free action budget: this host's operator key (its votes,
 # the checkpoint proposals, the faucet top-up, client onboarding) acts on
 # the capacity of KEEL it has locked. Idempotent; 100 KEEL is 10,000
 # actions a day.
 OPS=$(sudo sed -n 's/^KEEL_OBSERVER_SECRET=//p' "$ETC/observer-$N.env")
-if "$BIN/keel" --rpc "$RPC" --chain-id "$CHAIN_ID" ensure-capacity --secret "$OPS" --keel "${KEEL_OPERATOR_LOCK_KEEL:-100}" >/dev/null; then
+if KEEL_SECRET="$OPS" "$BIN/keel" --rpc "$RPC" --chain-id "$CHAIN_ID" ensure-capacity --keel "${KEEL_OPERATOR_LOCK_KEEL:-100}" >/dev/null; then
   echo "operator key holds its capacity lock"
 else
   echo "could not lock KEEL for the operator key: its votes and transfers are refused (BUDGET_EXHAUSTED) until it locks at least 1 KEEL"
@@ -240,7 +307,7 @@ if [ "$IS_HOST0" = true ]; then
       want=$((per * ${KEEL_FAUCET_FLOAT_CLAIMS:-500}))
       if [ "$have" -lt "$((want / 2))" ]; then
         # whole coins -> six-decimal units
-        if "$BIN/keel" --rpc "$RPC" --chain-id "$CHAIN_ID" send --secret "$FS" --wait 30 transfer "$FADDR" "$asset" "$(((want - have) * 1000000))" >/dev/null; then
+        if KEEL_SECRET="$FS" "$BIN/keel" --rpc "$RPC" --chain-id "$CHAIN_ID" send --wait 30 transfer "$FADDR" "$asset" "$(((want - have) * 1000000))" >/dev/null; then
           echo "faucet $FADDR topped up with $((want - have)) $asset (held $have, float $want)"
         else
           echo "faucet top-up of $asset failed; fund $FADDR by hand"
@@ -254,7 +321,7 @@ if [ "$IS_HOST0" = true ]; then
     # like any account: 50 KEEL locked is 5,000 actions a day.
     sleep 8
     FKEY=$(sudo sed -n 's/^KEEL_FAUCET_SECRET=//p' "$ETC/indexer.env")
-    if [ -n "$FKEY" ] && "$BIN/keel" --rpc "$RPC" --chain-id "$CHAIN_ID" ensure-capacity --secret "$FKEY" --keel "${KEEL_FAUCET_LOCK_KEEL:-50}" >/dev/null; then
+    if [ -n "$FKEY" ] && KEEL_SECRET="$FKEY" "$BIN/keel" --rpc "$RPC" --chain-id "$CHAIN_ID" ensure-capacity --keel "${KEEL_FAUCET_LOCK_KEEL:-50}" >/dev/null; then
       echo "faucet holds its capacity lock"
     else
       echo "could not lock KEEL for the faucet: claims fail with BUDGET_EXHAUSTED until it locks at least 1 KEEL"

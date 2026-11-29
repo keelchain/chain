@@ -48,6 +48,9 @@ pub async fn health(State(app): State<App>) -> ApiResult {
         "state_hash_mismatch": mismatch,
         "started_at": s.started_at.load(Ordering::Relaxed),
         "first_indexed_height": s.first_indexed_height.load(Ordering::Relaxed),
+        // Blocks, transactions, events, transfers and fills below this
+        // height are in the archive files (`GET /v1/archive`); 0 = all here.
+        "history_from_height": s.history_from_height.load(Ordering::Relaxed),
         "missing_blocks": s.missing_blocks.load(Ordering::Relaxed),
         "backfilling": s.backfilling.load(Ordering::Relaxed),
         "external_network": app.cfg.external_network,
@@ -156,9 +159,14 @@ pub async fn block(State(app): State<App>, Path(height): Path<String>) -> ApiRes
     .bind(h)
     .fetch_optional(&app.db.pool)
     .await?;
-    let mut b = b
-        .map(|r| jrow(&r))
-        .ok_or_else(|| ApiError::not_found("block"))?;
+    let history_from = app.status.history_from_height.load(Ordering::Relaxed);
+    let mut b = b.map(|r| jrow(&r)).ok_or_else(|| {
+        if h >= 1 && (h as u64) < history_from {
+            ApiError::archived("this block", history_from)
+        } else {
+            ApiError::not_found("block")
+        }
+    })?;
     let txs: Vec<Value> = sqlx::query(&format!("SELECT to_jsonb(x) AS j FROM (SELECT {TX_COLS} FROM txs WHERE height = $1 ORDER BY index) x")).bind(h).fetch_all(&app.db.pool).await?.iter().map(jrow).collect();
     let txs = with_events(&app.db, txs).await?;
     let block_events: Vec<Value> = sqlx::query(
@@ -257,9 +265,24 @@ pub async fn tx(State(app): State<App>, Path(tx_id): Path<String>) -> ApiResult 
     .bind(&id)
     .fetch_optional(&app.db.pool)
     .await?;
-    let mut t = row
-        .map(|r| jrow(&r))
-        .ok_or_else(|| ApiError::not_found("tx"))?;
+    // A transaction id says nothing of its height, so one that is not here
+    // may be unknown or archived: the node knows which.
+    let mut t = match row.map(|r| jrow(&r)) {
+        Some(t) => t,
+        None => {
+            let history_from = app.status.history_from_height.load(Ordering::Relaxed);
+            let on_node = history_from > 0
+                && matches!(
+                    app.node.get(&format!("/v1/receipts/{id}")).await,
+                    Ok(Some(_))
+                );
+            return Err(if on_node {
+                ApiError::archived("this transaction", history_from)
+            } else {
+                ApiError::not_found("tx")
+            });
+        }
+    };
     let (h, i) = (jcol(&t, "height"), jcol(&t, "index"));
     let mut evs = super::events_for(&app.db, &[(h, i)]).await?;
     t["events"] = Value::Array(evs.remove(&(h, i)).unwrap_or_default());
@@ -896,6 +919,28 @@ async fn ws_run(socket: axum::extract::ws::WebSocket, app: App) {
             }
         }
     }
+}
+
+/// `GET /v1/archive`: where history older than the retention window went.
+/// One file per table per range of heights, compressed JSON lines, with
+/// its size and SHA-256. The files are served under `/archive/`.
+pub async fn archive(State(app): State<App>) -> ApiResult {
+    let files: Vec<Value> = sqlx::query(
+        "SELECT to_jsonb(x) AS j FROM (SELECT table_name AS \"table\", from_height, to_height, rows, bytes, sha256, file, created_at FROM archive_files ORDER BY from_height, table_name) x",
+    )
+    .fetch_all(&app.db.pool)
+    .await?
+    .iter()
+    .map(jrow)
+    .collect();
+    let bytes: i64 = files.iter().filter_map(|f| f["bytes"].as_i64()).sum();
+    Ok(Json(json!({
+        "history_from_height": app.status.history_from_height.load(Ordering::Relaxed),
+        "retain_secs": app.cfg.retention.as_ref().map(|r| r.keep_secs),
+        "format": "zstd-compressed JSON lines; one object per row of the table",
+        "bytes": bytes,
+        "files": files,
+    })))
 }
 
 #[cfg(test)]

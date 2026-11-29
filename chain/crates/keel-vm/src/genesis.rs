@@ -334,11 +334,15 @@ impl Genesis {
     fn apply_allocation(&self, state: &mut State, alloc: &Allocation) {
         assert!(alloc.bps_ok(), "allocation shares must sum to 10000 bps");
         let keel = state.tokens.native.clone();
+        // Every KEEL the genesis hands out outside the buckets: credits to
+        // accounts and the validators' bonds. All of it is charged to the
+        // community share, so the cap holds to the orca.
         let already: Amount = self
             .accounts
             .iter()
             .filter(|a| a.asset == keel)
             .map(|a| a.amount)
+            .chain(self.validators.iter().map(|v| v.bond))
             .fold(0, Amount::saturating_add);
         let community = alloc.bucket(alloc.community_bps);
         assert!(

@@ -53,6 +53,22 @@ struct Cli {
     /// Re-scan for missing blocks from this height before following.
     #[arg(long)]
     backfill_from: Option<u64>,
+    /// Keep this many days of history (blocks, transactions, events,
+    /// transfers, fills) in the database; older ranges are written to
+    /// compressed files under `--archive-dir` and deleted. 0 keeps
+    /// everything. Balances, orders, offers, trades and markets are not
+    /// history and are never removed.
+    #[arg(long, env = "KEEL_INDEXER_RETAIN_DAYS", default_value_t = 0)]
+    retain_days: u64,
+    /// The same window in seconds, for a test that cannot wait days.
+    #[arg(long, env = "KEEL_INDEXER_RETAIN_SECS", hide = true)]
+    retain_secs: Option<u64>,
+    /// Where archived history goes. Needed with a retention window.
+    #[arg(long, env = "KEEL_INDEXER_ARCHIVE_DIR")]
+    archive_dir: Option<std::path::PathBuf>,
+    /// Blocks per archive file.
+    #[arg(long, env = "KEEL_INDEXER_ARCHIVE_CHUNK", default_value_t = keel_indexer::retention::DEFAULT_CHUNK)]
+    archive_chunk: u64,
 }
 
 #[tokio::main]
@@ -64,6 +80,18 @@ async fn main() -> Result<()> {
         )
         .init();
     let cli = Cli::parse();
+    let keep_secs = cli.retain_secs.unwrap_or(cli.retain_days * 86_400);
+    let retention = match (keep_secs, cli.archive_dir.clone()) {
+        (0, _) => None,
+        (_, None) => anyhow::bail!(
+            "a retention window needs --archive-dir: history is moved to files, never just deleted"
+        ),
+        (secs, Some(dir)) => Some(keel_indexer::retention::Retention {
+            keep_secs: secs,
+            dir,
+            chunk: cli.archive_chunk.max(1),
+        }),
+    };
     let cfg = Config {
         network: cli.network,
         node_ws: cli
@@ -77,6 +105,7 @@ async fn main() -> Result<()> {
         batch: cli.batch.max(1),
         backfill_from: cli.backfill_from,
         faucet: faucet_from_env(),
+        retention,
     };
     let db = Db::connect(&cfg.database_url).await?;
     let node: Node = Arc::new(HttpNodeClient::new(&cfg.node_rpc, &cfg.node_ws)?);

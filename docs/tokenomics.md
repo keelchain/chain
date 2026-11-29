@@ -42,20 +42,22 @@ still minted up to the default caps.
 
 ### The economics, in one paragraph
 
-The project funds itself by selling KEEL (the team allocation as it vests,
-and treasury KEEL by proposal) and earns a recurring revenue in the fees:
-half of every protocol fee reaches the treasury in the asset it was paid
-in, clients pay a plan every 30 days and a dollar price per flow for
-their users' waived fees, and the liquidity pool pays half its gain. The
-epoch buyback turns that revenue into KEEL. What holds the price while
-KEEL is sold is what the chain makes people hold or buy: KEEL locked for
-action capacity by every account that acts on its own (linear in volume),
-the lock a client's plan tier requires, bonds, and the buyback of the plan and
-usage income. Against those stand the
-sellers: the treasury and vesting, validators selling block rewards to
-cover costs, and community reward recipients. That is why issuance is kept
-modest and halving, and why community rewards are earned on fees rather
-than dripped on a calendar.
+The project is funded by the fees the chain earns, not by its token. Half
+of every protocol fee reaches the treasury in the asset it was paid in,
+clients pay a plan every 30 days and a dollar price per flow for their
+users' waived fees, and the liquidity pool pays half its gain. The epoch
+buyback turns part of that revenue into KEEL. The treasury is spent only
+by a vote of the holders, on what a network needs to grow: audits, grants,
+market making and development (`allocation.md`).
+
+KEEL has demand because the chain makes people hold it to use it: KEEL
+locked for action capacity by every account that acts on its own (linear
+in volume), the lock a client's plan tier requires, the bonds of
+validators, observers and arbitrators, and the buyback of plan and usage
+income. New supply reaches the market slowly and for work done: the team
+allocation vests over four years, validators earn block rewards on a
+halving schedule, and community rewards are earned on fees paid rather
+than dripped on a calendar. That is why issuance is modest and halving.
 
 ## Demand sinks
 

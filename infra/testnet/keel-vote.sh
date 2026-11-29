@@ -16,6 +16,9 @@ set -a; . "/etc/keelchain/observer-$N.env"; set +a
 RPC=http://127.0.0.1:${RPC_PORT:-5100}
 KEEL="/opt/keelchain/bin/keel --rpc $RPC --chain-id ${CHAIN_ID:-3}"
 S=$KEEL_OBSERVER_SECRET
+# The signing key goes to `keel` through the environment, never on the
+# command line, where every user of the machine could read it.
+export KEEL_SECRET=$S
 /opt/keelchain/btc-checkpoint.sh vote || true
 CLIENTS=$(cat /etc/keelchain/clients.json 2>/dev/null || echo '[]')
 APPROVED=$(cat /etc/keelchain/upgrades-approved 2>/dev/null || true)
@@ -37,6 +40,6 @@ for p in items:
     elif "SoftwareUpgrade" in kind and kind["SoftwareUpgrade"].get("version") in approved:
         print(p["id"], "upgrade")
 ' "$CLIENTS" "$APPROVED" "$(curl -s "$RPC/v1/roles" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(" ".join(d.get("attesters", [])))' 2>/dev/null)" | while read -r ID WHY; do
-  OUT=$($KEEL send --secret "$S" gov vote "$ID" Yes 2>&1 || true)
+  OUT=$($KEEL send gov vote "$ID" Yes 2>&1 || true)
   echo "proposal $ID ($WHY): vote -> $(echo "$OUT" | head -c 120)"
 done

@@ -4,6 +4,8 @@ export interface Network {
   rpc: string;
   chainId: number;
   explorer: string;
+  /** Base URL of an observer's Lightning invoice API, for Lightning deposits; absent where there is none. */
+  lightning?: string;
   /** Placeholder networks are listed but cannot be used for signing yet. */
   placeholder?: boolean;
 }
@@ -11,9 +13,9 @@ export interface Network {
 export const NETWORKS: readonly Network[] = [
   // The public sandbox chain (2026-09-15): node RPC and explorer behind
   // testnet.keelchain.com, chain id 3.
-  { id: 'testnet', name: 'Keel testnet', rpc: 'https://testnet.keelchain.com/rpc', chainId: 3, explorer: 'https://testnet.keelchain.com/testnet' },
+  { id: 'testnet', name: 'Keel testnet', rpc: 'https://testnet.keelchain.com/rpc', chainId: 3, explorer: 'https://testnet.keelchain.com/testnet', lightning: 'https://testnet.keelchain.com/ln' },
   // A developer's local devnet (infra/dev/devnet.sh, chain id 1).
-  { id: 'devnet', name: 'Local devnet', rpc: 'http://127.0.0.1:5000', chainId: 1, explorer: 'http://127.0.0.1:5177/testnet' },
+  { id: 'devnet', name: 'Local devnet', rpc: 'http://127.0.0.1:5000', chainId: 1, explorer: 'http://127.0.0.1:5177/testnet', lightning: 'http://127.0.0.1:7201' },
 ];
 
 export const DEFAULT_NETWORK_ID = 'testnet';

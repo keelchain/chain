@@ -35,6 +35,8 @@ tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 hex.workspace = true
+# Old history segments are compressed in place (archive.rs).
+zstd = "0.13"
 anyhow.workspace = true
 
 [dev-dependencies]

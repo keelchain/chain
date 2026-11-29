@@ -4,20 +4,25 @@ Every command of every Keel program, generated from the programs' own
 `--help` by `infra/dev/cli-reference.py`. A command that is not on this
 page does not exist. `install.md` is how to get the programs.
 
-119 commands.
+120 commands.
 
 Three things hold everywhere:
 
 - **Amounts are whole numbers in smallest units.** 1 KEEL is 1,000,000
   orcas and 1 USDT is 1,000,000, so `1000000` is one of either.
-- **`keel send` signs an action and submits it.** It takes the signer's
-  key as `--secret` (64 hex), the node as `--rpc` and the chain as
-  `--chain-id`; with `--wait <seconds>` it prints the receipt instead of
-  the transaction id. `endpoints.md` has each network's values: `--rpc
-  $KEEL_RPC --chain-id $KEEL_CHAIN_ID`. The examples below leave both out.
-- **The secret is an argument**, so it is visible in the machine's process
-  list while the command runs. Keep it in a variable (`$KEEL_SECRET`), not
-  in a script, and run it only on a machine you trust.
+- **`keel send` signs an action and submits it.** It takes the node as
+  `--rpc` and the chain as `--chain-id`; with `--wait <seconds>` it prints
+  the receipt instead of the transaction id. `endpoints.md` has each
+  network's values: `--rpc $KEEL_RPC --chain-id $KEEL_CHAIN_ID`. The
+  examples below leave both out.
+- **The signing key is not typed on the command line.** `keel send`,
+  `keel sign` and `keel ensure-capacity` take it, in this order, from
+  `--secret-file <file>` (a file only its owner can read, as `keel keygen
+  --out <file>` writes it), from the `KEEL_SECRET` environment variable, or
+  from `--secret <hex>`. Anything on a command line is visible to every
+  user of the machine while the command runs, so `--secret` is for a
+  devnet; `--secret -` reads the key from standard input. The examples
+  below assume `KEEL_SECRET` is set or `--secret-file` is added.
 
 Each entry is the command's own description, an example with sample
 values, and the program's usage and options word for word.
@@ -30,6 +35,7 @@ The client: keys, reads, and every action an account can sign.
 - [`keel genesis-build`](#keel-genesis-build)
 - [`keel load`](#keel-load)
 - [`keel keygen`](#keel-keygen)
+- [`keel address`](#keel-address)
 - [`keel status`](#keel-status)
 - [`keel account`](#keel-account)
 - [`keel deposit-address`](#keel-deposit-address)
@@ -195,8 +201,12 @@ Options:
           JSON object of `Params` overrides; `budget` merges field by field
       --allocation <ALLOCATION>
           The KEEL allocation issued at genesis: `default` for the tokenomics split (25% treasury, 15% team, 10% liquidity issued; community and validators minted over time), or a JSON file of `keel_vm::genesis::Allocation`. Omitted: no allocation, so the treasury starts empty (a test network that only needs funded keys)
+      --team <TEAM>
+          A team grant, `<address hex>:<share of the team bucket in basis points>`; repeat per grantee. With `--allocation`. The shares may not pass 10,000; what they leave ungranted stays in a reserve that no action can move, so a real network grants all of it
       --out <OUT>
           Write the genesis here (stdout when omitted)
+      --supply-out <SUPPLY_OUT>
+          Write the supply statement of this genesis here: what is issued at the first block and to whom, every KEEL credit to an account, and what is left to be minted. It is what a network publishes beside its genesis so the launch supply is a number, not an estimate
   -h, --help
           Print help
 ```
@@ -238,7 +248,7 @@ Options:
 Generate a keypair (random, or deterministic from --seed as the devnet does)
 
 ```
-keel keygen
+keel keygen --out validator.key
 ```
 
 ```
@@ -248,7 +258,27 @@ Options:
       --rpc <RPC>            Node RPC base URL [default: http://127.0.0.1:5000]
       --seed <SEED>          
       --chain-id <CHAIN_ID>  [default: 1]
+      --out <OUT>            Write the secret to this file, readable by its owner only, and print the address alone: the secret never reaches the terminal. The file is what `--secret-file` and `keel-node --key-file` take
   -h, --help                 Print help
+```
+
+### `keel address`
+
+The address of a signing key, without printing the key: for a secret held in a file or in `KEEL_SECRET`
+
+```
+keel address --secret-file validator.key
+```
+
+```
+Usage: keel address [OPTIONS]
+
+Options:
+      --rpc <RPC>                  Node RPC base URL [default: http://127.0.0.1:5000]
+      --secret <SECRET>            The signer's secret, 64 hex. On the command line it is visible to every user of the machine in the process list while the command runs: prefer `--secret-file` or the `KEEL_SECRET` variable. `-` reads it from standard input
+      --chain-id <CHAIN_ID>        [default: 1]
+      --secret-file <SECRET_FILE>  A file holding the secret (64 hex), readable by its owner only, as `keel keygen --out` writes it
+  -h, --help                       Print help
 ```
 
 ### `keel status`
@@ -355,11 +385,11 @@ Options:
 Ask the chain for a deposit address on an external chain (BTC, ETH, TRON, BSC, SOL)
 
 ```
-keel sign --secret $KEEL_SECRET deposit-address TRON
+keel sign deposit-address TRON
 ```
 
 ```
-Usage: keel sign --secret <SECRET> deposit-address [OPTIONS] <CHAIN>
+Usage: keel sign deposit-address [OPTIONS] <CHAIN>
 
 Arguments:
   <CHAIN>  
@@ -375,11 +405,11 @@ Options:
 Send an asset from your spendable balance to another account. `--memo` is a note for people, not for matching
 
 ```
-keel sign --secret $KEEL_SECRET transfer <address> USDT 1000000
+keel sign transfer <address> USDT 1000000
 ```
 
 ```
-Usage: keel sign --secret <SECRET> transfer [OPTIONS] <TO> <ASSET> <AMOUNT>
+Usage: keel sign transfer [OPTIONS] <TO> <ASSET> <AMOUNT>
 
 Arguments:
   <TO>      
@@ -398,7 +428,7 @@ Options:
 Place a limit or market order on a pair of the order book
 
 ```
-keel sign --secret $KEEL_SECRET order place BTC-USDT sell --price 65000000000 --quantity 100000
+keel sign order place BTC-USDT sell --price 65000000000 --quantity 100000
 ```
 
 ```
@@ -424,7 +454,7 @@ Options:
 Cancel one of your open orders
 
 ```
-keel sign --secret $KEEL_SECRET order cancel 56
+keel sign order cancel 56
 ```
 
 ```
@@ -444,7 +474,7 @@ Options:
 Create from an OfferSpec JSON file or inline JSON
 
 ```
-keel sign --secret $KEEL_SECRET offer create '{"side":"sell","asset":"KEEL","fiat_currency":"EUR","payment_method":"SEPA","margin_bps":100,"fixed_price":null,"min_amount":1000000,"max_amount":100000000,"payment_window_secs":1800,"country":null,"min_tier":0,"terms":"Bank transfer in your own name.","instructions_hash":"<64 hex>"}'
+keel sign offer create '{"side":"sell","asset":"KEEL","fiat_currency":"EUR","payment_method":"SEPA","margin_bps":100,"fixed_price":null,"min_amount":1000000,"max_amount":100000000,"payment_window_secs":1800,"country":null,"min_tier":0,"terms":"Bank transfer in your own name.","instructions_hash":"<64 hex>"}'
 ```
 
 ```
@@ -464,7 +494,7 @@ Options:
 Replace the terms of one of your offers
 
 ```
-keel sign --secret $KEEL_SECRET offer update 12 '{"side":"sell","asset":"KEEL","fiat_currency":"EUR","payment_method":"SEPA","margin_bps":100,"fixed_price":null,"min_amount":1000000,"max_amount":100000000,"payment_window_secs":1800,"country":null,"min_tier":0,"terms":"Bank transfer in your own name.","instructions_hash":"<64 hex>"}'
+keel sign offer update 12 '{"side":"sell","asset":"KEEL","fiat_currency":"EUR","payment_method":"SEPA","margin_bps":100,"fixed_price":null,"min_amount":1000000,"max_amount":100000000,"payment_window_secs":1800,"country":null,"min_tier":0,"terms":"Bank transfer in your own name.","instructions_hash":"<64 hex>"}'
 ```
 
 ```
@@ -485,7 +515,7 @@ Options:
 Pause or resume one of your offers
 
 ```
-keel sign --secret $KEEL_SECRET offer pause 12
+keel sign offer pause 12
 ```
 
 ```
@@ -506,7 +536,7 @@ Options:
 Close one of your offers; its KEEL deposit comes back
 
 ```
-keel sign --secret $KEEL_SECRET offer close 12
+keel sign offer close 12
 ```
 
 ```
@@ -526,7 +556,7 @@ Options:
 Take an offer: the seller's coins move into escrow and the payment window starts
 
 ```
-keel sign --secret $KEEL_SECRET trade start 12 1000000 95000 --instructions-hash <64 hex>
+keel sign trade start 12 1000000 95000 --instructions-hash <64 hex>
 ```
 
 ```
@@ -549,7 +579,7 @@ Options:
 Buyer: say the fiat payment was sent
 
 ```
-keel sign --secret $KEEL_SECRET trade paid 34 --proof-hash <64 hex>
+keel sign trade paid 34 --proof-hash <64 hex>
 ```
 
 ```
@@ -570,7 +600,7 @@ Options:
 Seller: release the escrow to the buyer
 
 ```
-keel sign --secret $KEEL_SECRET trade release 34
+keel sign trade release 34
 ```
 
 ```
@@ -590,7 +620,7 @@ Options:
 Cancel a trade: the buyer before paying, or anyone once the payment window has passed unpaid
 
 ```
-keel sign --secret $KEEL_SECRET trade cancel 34
+keel sign trade cancel 34
 ```
 
 ```
@@ -610,7 +640,7 @@ Options:
 Open a dispute on a paid trade, for its arbitrator to rule on
 
 ```
-keel sign --secret $KEEL_SECRET trade dispute 34 <64 hex>
+keel sign trade dispute 34 <64 hex>
 ```
 
 ```
@@ -631,11 +661,11 @@ Options:
 Withdraw from your spendable balance to an address on the asset's own network, through the network vault
 
 ```
-keel sign --secret $KEEL_SECRET withdraw TRON.USDT <tron address> 1000000
+keel sign withdraw TRON.USDT <tron address> 1000000
 ```
 
 ```
-Usage: keel sign --secret <SECRET> withdraw [OPTIONS] <ASSET> <TO> <AMOUNT>
+Usage: keel sign withdraw [OPTIONS] <ASSET> <TO> <AMOUNT>
 
 Arguments:
   <ASSET>   
@@ -653,7 +683,7 @@ Options:
 Lock KEEL as the bond of a role: validator, observer or arbitrator
 
 ```
-keel sign --secret $KEEL_SECRET stake bond validator 1000000000000 --consensus-key <consensus key>
+keel sign stake bond validator 1000000000000 --consensus-key <consensus key>
 ```
 
 ```
@@ -675,7 +705,7 @@ Options:
 Start returning a bond; it arrives after the unbonding period
 
 ```
-keel sign --secret $KEEL_SECRET stake unbond validator 1000000
+keel sign stake unbond validator 1000000
 ```
 
 ```
@@ -696,7 +726,7 @@ Options:
 Delegate KEEL to a validator: it adds to that validator's power and voting weight, and earns you a share of its rewards
 
 ```
-keel sign --secret $KEEL_SECRET stake delegate <validator address> 1000000
+keel sign stake delegate <validator address> 1000000
 ```
 
 ```
@@ -717,7 +747,7 @@ Options:
 Withdraw a delegation; it arrives after the unbonding period
 
 ```
-keel sign --secret $KEEL_SECRET stake undelegate <validator address> 1000000
+keel sign stake undelegate <validator address> 1000000
 ```
 
 ```
@@ -738,7 +768,7 @@ Options:
 Claim the staking rewards you have accrued
 
 ```
-keel sign --secret $KEEL_SECRET stake claim
+keel sign stake claim
 ```
 
 ```
@@ -755,7 +785,7 @@ Options:
 Propose: kind is a ProposalKind JSON (file or inline)
 
 ```
-keel sign --secret $KEEL_SECRET gov propose "Pay the audit" '{"TreasurySpend":{"to":"<address>","asset":"USDT","amount":1000000}}' --description "Invoice 14, paid on delivery."
+keel sign gov propose "Pay the audit" '{"TreasurySpend":{"to":"<address>","asset":"USDT","amount":1000000}}' --description "Invoice 14, paid on delivery."
 ```
 
 ```
@@ -777,7 +807,7 @@ Options:
 Vote on an open proposal with your bonded KEEL: Yes, No, Abstain or Veto. A later vote replaces an earlier one
 
 ```
-keel sign --secret $KEEL_SECRET gov vote 7 Yes
+keel sign gov vote 7 Yes
 ```
 
 ```
@@ -798,7 +828,7 @@ Options:
 Execute a proposal that passed, once its timelock is over. Anyone may
 
 ```
-keel sign --secret $KEEL_SECRET gov execute 7
+keel sign gov execute 7
 ```
 
 ```
@@ -818,7 +848,7 @@ Options:
 Register (or rotate, with a higher epoch) this client's vault on a chain: the vault's compressed public key, its chain code and the URL of the client's signer
 
 ```
-keel sign --secret $KEEL_SECRET custody register TRON --public-key <33-byte key hex> --chain-code <64 hex> --signer-url https://signer.example.com
+keel sign custody register TRON --public-key <33-byte key hex> --chain-code <64 hex> --signer-url https://signer.example.com
 ```
 
 ```
@@ -842,7 +872,7 @@ Options:
 Ask for a deposit address inside a client's vault: the signer's own, or with `--owner` (signed by the custodian) one of the accounts it attested
 
 ```
-keel sign --secret $KEEL_SECRET custody address TRON <client address> --owner <user address>
+keel sign custody address TRON <client address> --owner <user address>
 ```
 
 ```
@@ -864,7 +894,7 @@ Options:
 Withdraw a custody balance through the custodian's vault
 
 ```
-keel sign --secret $KEEL_SECRET custody withdraw TRON.TRX <tron address> 1000000
+keel sign custody withdraw TRON.TRX <tron address> 1000000
 ```
 
 ```
@@ -886,7 +916,7 @@ Options:
 Swap a balance between this custody and the network vault against the custodian's floats: `--to deposit` enters the chain's market, `--to custody` leaves it. No coins move on any external chain
 
 ```
-keel sign --secret $KEEL_SECRET custody swap USDT 1000000 --to deposit --on-behalf-of <user address>
+keel sign custody swap USDT 1000000 --to deposit --on-behalf-of <user address>
 ```
 
 ```
@@ -909,7 +939,7 @@ Options:
 Withdraw unified USDT from this custody on one network: `via` is that network's USDT (TRON.USDT, BSC.USDT, ETH.USDT), paid out of the custodian's own vault there. `amount` is in USDT units
 
 ```
-keel sign --secret $KEEL_SECRET custody withdraw-usdt TRON.USDT <tron address> 1000000
+keel sign custody withdraw-usdt TRON.USDT <tron address> 1000000
 ```
 
 ```
@@ -931,7 +961,7 @@ Options:
 Pay out of an account in your custody, signed by you as its custodian (or by a key with the `client-payouts` scope). For USDT, `--via` names the network's USDT to pay on
 
 ```
-keel sign --secret $KEEL_SECRET custody pay-out <user address> USDT <tron address> 1000000 --via TRON.USDT --fee <fee account address>=50000
+keel sign custody pay-out <user address> USDT <tron address> 1000000 --via TRON.USDT --fee <fee account address>=50000
 ```
 
 ```
@@ -956,7 +986,7 @@ Options:
 Credit deposits to your users on hold (`on`) until you release them, or straight to their balance (`off`)
 
 ```
-keel sign --secret $KEEL_SECRET custody hold-deposits on
+keel sign custody hold-deposits on
 ```
 
 ```
@@ -976,7 +1006,7 @@ Options:
 Release a held deposit of `owner`: to the owner, or with `--to` to another account in your custody
 
 ```
-keel sign --secret $KEEL_SECRET custody release <user address> USDT 1000000
+keel sign custody release <user address> USDT 1000000
 ```
 
 ```
@@ -999,7 +1029,7 @@ Options:
 Move a custody balance to other accounts of the same client (its escrow account, the buyer, a fee account). No coins move. Several `--to` are one posting: all of them happen or none
 
 ```
-keel sign --secret $KEEL_SECRET custody transfer USDT --to <buyer address>=1000000 --on-behalf-of <seller address> --memo trade-34
+keel sign custody transfer USDT --to <buyer address>=1000000 --on-behalf-of <seller address> --memo trade-34
 ```
 
 ```
@@ -1022,7 +1052,7 @@ Options:
 Rotate this client's vault on a chain to a fresh key of its own: the new key, its chain code and the URL of the signer serving it (the old signer keeps serving the draining generation)
 
 ```
-keel sign --secret $KEEL_SECRET custody rotate TRON --public-key <33-byte key hex> --chain-code <64 hex> --signer-url https://signer-2.example.com
+keel sign custody rotate TRON --public-key <33-byte key hex> --chain-code <64 hex> --signer-url https://signer-2.example.com
 ```
 
 ```
@@ -1046,7 +1076,7 @@ Options:
 Drop a scheduled rotation before it activates
 
 ```
-keel sign --secret $KEEL_SECRET custody cancel-rotation TRON
+keel sign custody cancel-rotation TRON
 ```
 
 ```
@@ -1066,7 +1096,7 @@ Options:
 Retire a draining generation once its grace is over (the custodian itself, or an observer reporting it empty)
 
 ```
-keel sign --secret $KEEL_SECRET custody retire TRON <client address> 1
+keel sign custody retire TRON <client address> 1
 ```
 
 ```
@@ -1088,7 +1118,7 @@ Options:
 Let `key` sign for this account within `--scope`: `markets`, `p2p`, `client-ops` (a client's service: attestations, custody addresses, transfers and swaps), `client-payouts` (payouts from the accounts in its custody), or a sum of their bits
 
 ```
-keel sign --secret $KEEL_SECRET session authorize <session key address> --scope client-ops --expires-in-secs 2505600
+keel sign session authorize <session key address> --scope client-ops --expires-in-secs 2505600
 ```
 
 ```
@@ -1115,7 +1145,7 @@ Options:
 Stop `key` from signing for this account
 
 ```
-keel sign --secret $KEEL_SECRET session revoke <session key address>
+keel sign session revoke <session key address>
 ```
 
 ```
@@ -1135,11 +1165,11 @@ Options:
 Quote both sides of a pair for the house market maker (the account governance named as house operator)
 
 ```
-keel sign --secret $KEEL_SECRET house-quote BTC-USDT --bid 100000@64900000000 --ask 100000@65100000000 --valid-until 120000
+keel sign house-quote BTC-USDT --bid 100000@64900000000 --ask 100000@65100000000 --valid-until 120000
 ```
 
 ```
-Usage: keel sign --secret <SECRET> house-quote [OPTIONS] --valid-until <VALID_UNTIL> <PAIR>
+Usage: keel sign house-quote [OPTIONS] --valid-until <VALID_UNTIL> <PAIR>
 
 Arguments:
   <PAIR>  
@@ -1158,11 +1188,11 @@ Options:
 Buy extra action capacity for today with KEEL
 
 ```
-keel sign --secret $KEEL_SECRET buy-budget 500
+keel sign buy-budget 500
 ```
 
 ```
-Usage: keel sign --secret <SECRET> buy-budget [OPTIONS] <ACTIONS>
+Usage: keel sign buy-budget [OPTIONS] <ACTIONS>
 
 Arguments:
   <ACTIONS>  
@@ -1178,11 +1208,11 @@ Options:
 Lock KEEL (in orcas) for action capacity; the first lock of an address is free when it locks at least `budget.free_lock_min_keel`
 
 ```
-keel sign --secret $KEEL_SECRET lock-budget 100000000
+keel sign lock-budget 100000000
 ```
 
 ```
-Usage: keel sign --secret <SECRET> lock-budget [OPTIONS] <AMOUNT>
+Usage: keel sign lock-budget [OPTIONS] <AMOUNT>
 
 Arguments:
   <AMOUNT>  
@@ -1198,11 +1228,11 @@ Options:
 Start returning locked KEEL (in orcas); it arrives after `budget.unlock_delay_secs`
 
 ```
-keel sign --secret $KEEL_SECRET unlock-budget 100000000
+keel sign unlock-budget 100000000
 ```
 
 ```
-Usage: keel sign --secret <SECRET> unlock-budget [OPTIONS] <AMOUNT>
+Usage: keel sign unlock-budget [OPTIONS] <AMOUNT>
 
 Arguments:
   <AMOUNT>  
@@ -1218,11 +1248,11 @@ Options:
 A client buys a plan period at this tier (1-based), starting now. Its account must have the tier's KEEL locked and hold the fee in the stable asset. A higher tier than the running one upgrades
 
 ```
-keel sign --secret $KEEL_SECRET buy-plan 1
+keel sign buy-plan 1
 ```
 
 ```
-Usage: keel sign --secret <SECRET> buy-plan [OPTIONS] <TIER>
+Usage: keel sign buy-plan [OPTIONS] <TIER>
 
 Arguments:
   <TIER>  
@@ -1238,11 +1268,11 @@ Options:
 The tier a client's plan renews at when its period ends; 0 stops renewal
 
 ```
-keel sign --secret $KEEL_SECRET set-plan-renewal 1
+keel sign set-plan-renewal 1
 ```
 
 ```
-Usage: keel sign --secret <SECRET> set-plan-renewal [OPTIONS] <TIER>
+Usage: keel sign set-plan-renewal [OPTIONS] <TIER>
 
 Arguments:
   <TIER>  
@@ -1258,11 +1288,11 @@ Options:
 A client's public profile: the name it is listed under, which no other client may hold, its website and a logo. The website shows as verified once `https://<website>/.well-known/keel.txt` contains the client's address
 
 ```
-keel sign --secret $KEEL_SECRET client-profile --name "Acme Exchange" --website acme.example --logo https://acme.example/logo.png
+keel sign client-profile --name "Acme Exchange" --website acme.example --logo https://acme.example/logo.png
 ```
 
 ```
-Usage: keel sign --secret <SECRET> client-profile [OPTIONS] --name <NAME>
+Usage: keel sign client-profile [OPTIONS] --name <NAME>
 
 Options:
       --name <NAME>          
@@ -1278,7 +1308,7 @@ Options:
 Register the observer's LND identity pubkey (33-byte hex)
 
 ```
-keel sign --secret $KEEL_SECRET lightning register <lightning node id>
+keel sign lightning register <lightning node id>
 ```
 
 ```
@@ -1298,7 +1328,7 @@ Options:
 Move vault BTC into this observer's pool: an outbound to `to` (sats)
 
 ```
-keel sign --secret $KEEL_SECRET lightning fund 1000000 <observer address>
+keel sign lightning fund 1000000 <observer address>
 ```
 
 ```
@@ -1319,7 +1349,7 @@ Options:
 Announce the on-chain tx returning `amount` sats from the pool to the vault
 
 ```
-keel sign --secret $KEEL_SECRET lightning sweep <bitcoin tx id> 1000000
+keel sign lightning sweep <bitcoin tx id> 1000000
 ```
 
 ```
@@ -1340,7 +1370,7 @@ Options:
 Fund the pool with `amount` (smallest units) of `asset`; mints shares
 
 ```
-keel sign --secret $KEEL_SECRET liquidity deposit USDT 1000000000
+keel sign liquidity deposit USDT 1000000000
 ```
 
 ```
@@ -1361,7 +1391,7 @@ Options:
 Burn `shares`; the pro-rata slice of every pool asset is released after the withdraw delay
 
 ```
-keel sign --secret $KEEL_SECRET liquidity withdraw 1000000
+keel sign liquidity withdraw 1000000
 ```
 
 ```
@@ -1381,11 +1411,11 @@ Options:
 Raw action JSON (keel_actions::Action serde form)
 
 ```
-keel sign --secret $KEEL_SECRET raw '{"Transfer":{"to":"<address>","asset":"USDT","amount":1000000}}'
+keel sign raw '{"Transfer":{"to":"<address>","asset":"USDT","amount":1000000}}'
 ```
 
 ```
-Usage: keel sign --secret <SECRET> raw [OPTIONS] <JSON>
+Usage: keel sign raw [OPTIONS] <JSON>
 
 Arguments:
   <JSON>  
@@ -1401,11 +1431,11 @@ Options:
 Ask the chain for a deposit address on an external chain (BTC, ETH, TRON, BSC, SOL)
 
 ```
-keel send --secret $KEEL_SECRET deposit-address TRON
+keel send deposit-address TRON
 ```
 
 ```
-Usage: keel send --secret <SECRET> deposit-address [OPTIONS] <CHAIN>
+Usage: keel send deposit-address [OPTIONS] <CHAIN>
 
 Arguments:
   <CHAIN>  
@@ -1421,11 +1451,11 @@ Options:
 Send an asset from your spendable balance to another account. `--memo` is a note for people, not for matching
 
 ```
-keel send --secret $KEEL_SECRET transfer <address> USDT 1000000
+keel send transfer <address> USDT 1000000
 ```
 
 ```
-Usage: keel send --secret <SECRET> transfer [OPTIONS] <TO> <ASSET> <AMOUNT>
+Usage: keel send transfer [OPTIONS] <TO> <ASSET> <AMOUNT>
 
 Arguments:
   <TO>      
@@ -1444,7 +1474,7 @@ Options:
 Place a limit or market order on a pair of the order book
 
 ```
-keel send --secret $KEEL_SECRET order place BTC-USDT sell --price 65000000000 --quantity 100000
+keel send order place BTC-USDT sell --price 65000000000 --quantity 100000
 ```
 
 ```
@@ -1470,7 +1500,7 @@ Options:
 Cancel one of your open orders
 
 ```
-keel send --secret $KEEL_SECRET order cancel 56
+keel send order cancel 56
 ```
 
 ```
@@ -1490,7 +1520,7 @@ Options:
 Create from an OfferSpec JSON file or inline JSON
 
 ```
-keel send --secret $KEEL_SECRET offer create '{"side":"sell","asset":"KEEL","fiat_currency":"EUR","payment_method":"SEPA","margin_bps":100,"fixed_price":null,"min_amount":1000000,"max_amount":100000000,"payment_window_secs":1800,"country":null,"min_tier":0,"terms":"Bank transfer in your own name.","instructions_hash":"<64 hex>"}'
+keel send offer create '{"side":"sell","asset":"KEEL","fiat_currency":"EUR","payment_method":"SEPA","margin_bps":100,"fixed_price":null,"min_amount":1000000,"max_amount":100000000,"payment_window_secs":1800,"country":null,"min_tier":0,"terms":"Bank transfer in your own name.","instructions_hash":"<64 hex>"}'
 ```
 
 ```
@@ -1510,7 +1540,7 @@ Options:
 Replace the terms of one of your offers
 
 ```
-keel send --secret $KEEL_SECRET offer update 12 '{"side":"sell","asset":"KEEL","fiat_currency":"EUR","payment_method":"SEPA","margin_bps":100,"fixed_price":null,"min_amount":1000000,"max_amount":100000000,"payment_window_secs":1800,"country":null,"min_tier":0,"terms":"Bank transfer in your own name.","instructions_hash":"<64 hex>"}'
+keel send offer update 12 '{"side":"sell","asset":"KEEL","fiat_currency":"EUR","payment_method":"SEPA","margin_bps":100,"fixed_price":null,"min_amount":1000000,"max_amount":100000000,"payment_window_secs":1800,"country":null,"min_tier":0,"terms":"Bank transfer in your own name.","instructions_hash":"<64 hex>"}'
 ```
 
 ```
@@ -1531,7 +1561,7 @@ Options:
 Pause or resume one of your offers
 
 ```
-keel send --secret $KEEL_SECRET offer pause 12
+keel send offer pause 12
 ```
 
 ```
@@ -1552,7 +1582,7 @@ Options:
 Close one of your offers; its KEEL deposit comes back
 
 ```
-keel send --secret $KEEL_SECRET offer close 12
+keel send offer close 12
 ```
 
 ```
@@ -1572,7 +1602,7 @@ Options:
 Take an offer: the seller's coins move into escrow and the payment window starts
 
 ```
-keel send --secret $KEEL_SECRET trade start 12 1000000 95000 --instructions-hash <64 hex>
+keel send trade start 12 1000000 95000 --instructions-hash <64 hex>
 ```
 
 ```
@@ -1595,7 +1625,7 @@ Options:
 Buyer: say the fiat payment was sent
 
 ```
-keel send --secret $KEEL_SECRET trade paid 34 --proof-hash <64 hex>
+keel send trade paid 34 --proof-hash <64 hex>
 ```
 
 ```
@@ -1616,7 +1646,7 @@ Options:
 Seller: release the escrow to the buyer
 
 ```
-keel send --secret $KEEL_SECRET trade release 34
+keel send trade release 34
 ```
 
 ```
@@ -1636,7 +1666,7 @@ Options:
 Cancel a trade: the buyer before paying, or anyone once the payment window has passed unpaid
 
 ```
-keel send --secret $KEEL_SECRET trade cancel 34
+keel send trade cancel 34
 ```
 
 ```
@@ -1656,7 +1686,7 @@ Options:
 Open a dispute on a paid trade, for its arbitrator to rule on
 
 ```
-keel send --secret $KEEL_SECRET trade dispute 34 <64 hex>
+keel send trade dispute 34 <64 hex>
 ```
 
 ```
@@ -1677,11 +1707,11 @@ Options:
 Withdraw from your spendable balance to an address on the asset's own network, through the network vault
 
 ```
-keel send --secret $KEEL_SECRET withdraw TRON.USDT <tron address> 1000000
+keel send withdraw TRON.USDT <tron address> 1000000
 ```
 
 ```
-Usage: keel send --secret <SECRET> withdraw [OPTIONS] <ASSET> <TO> <AMOUNT>
+Usage: keel send withdraw [OPTIONS] <ASSET> <TO> <AMOUNT>
 
 Arguments:
   <ASSET>   
@@ -1699,7 +1729,7 @@ Options:
 Lock KEEL as the bond of a role: validator, observer or arbitrator
 
 ```
-keel send --secret $KEEL_SECRET stake bond validator 1000000000000 --consensus-key <consensus key>
+keel send stake bond validator 1000000000000 --consensus-key <consensus key>
 ```
 
 ```
@@ -1721,7 +1751,7 @@ Options:
 Start returning a bond; it arrives after the unbonding period
 
 ```
-keel send --secret $KEEL_SECRET stake unbond validator 1000000
+keel send stake unbond validator 1000000
 ```
 
 ```
@@ -1742,7 +1772,7 @@ Options:
 Delegate KEEL to a validator: it adds to that validator's power and voting weight, and earns you a share of its rewards
 
 ```
-keel send --secret $KEEL_SECRET stake delegate <validator address> 1000000
+keel send stake delegate <validator address> 1000000
 ```
 
 ```
@@ -1763,7 +1793,7 @@ Options:
 Withdraw a delegation; it arrives after the unbonding period
 
 ```
-keel send --secret $KEEL_SECRET stake undelegate <validator address> 1000000
+keel send stake undelegate <validator address> 1000000
 ```
 
 ```
@@ -1784,7 +1814,7 @@ Options:
 Claim the staking rewards you have accrued
 
 ```
-keel send --secret $KEEL_SECRET stake claim
+keel send stake claim
 ```
 
 ```
@@ -1801,7 +1831,7 @@ Options:
 Propose: kind is a ProposalKind JSON (file or inline)
 
 ```
-keel send --secret $KEEL_SECRET gov propose "Pay the audit" '{"TreasurySpend":{"to":"<address>","asset":"USDT","amount":1000000}}' --description "Invoice 14, paid on delivery."
+keel send gov propose "Pay the audit" '{"TreasurySpend":{"to":"<address>","asset":"USDT","amount":1000000}}' --description "Invoice 14, paid on delivery."
 ```
 
 ```
@@ -1823,7 +1853,7 @@ Options:
 Vote on an open proposal with your bonded KEEL: Yes, No, Abstain or Veto. A later vote replaces an earlier one
 
 ```
-keel send --secret $KEEL_SECRET gov vote 7 Yes
+keel send gov vote 7 Yes
 ```
 
 ```
@@ -1844,7 +1874,7 @@ Options:
 Execute a proposal that passed, once its timelock is over. Anyone may
 
 ```
-keel send --secret $KEEL_SECRET gov execute 7
+keel send gov execute 7
 ```
 
 ```
@@ -1864,7 +1894,7 @@ Options:
 Register (or rotate, with a higher epoch) this client's vault on a chain: the vault's compressed public key, its chain code and the URL of the client's signer
 
 ```
-keel send --secret $KEEL_SECRET custody register TRON --public-key <33-byte key hex> --chain-code <64 hex> --signer-url https://signer.example.com
+keel send custody register TRON --public-key <33-byte key hex> --chain-code <64 hex> --signer-url https://signer.example.com
 ```
 
 ```
@@ -1888,7 +1918,7 @@ Options:
 Ask for a deposit address inside a client's vault: the signer's own, or with `--owner` (signed by the custodian) one of the accounts it attested
 
 ```
-keel send --secret $KEEL_SECRET custody address TRON <client address> --owner <user address>
+keel send custody address TRON <client address> --owner <user address>
 ```
 
 ```
@@ -1910,7 +1940,7 @@ Options:
 Withdraw a custody balance through the custodian's vault
 
 ```
-keel send --secret $KEEL_SECRET custody withdraw TRON.TRX <tron address> 1000000
+keel send custody withdraw TRON.TRX <tron address> 1000000
 ```
 
 ```
@@ -1932,7 +1962,7 @@ Options:
 Swap a balance between this custody and the network vault against the custodian's floats: `--to deposit` enters the chain's market, `--to custody` leaves it. No coins move on any external chain
 
 ```
-keel send --secret $KEEL_SECRET custody swap USDT 1000000 --to deposit --on-behalf-of <user address>
+keel send custody swap USDT 1000000 --to deposit --on-behalf-of <user address>
 ```
 
 ```
@@ -1955,7 +1985,7 @@ Options:
 Withdraw unified USDT from this custody on one network: `via` is that network's USDT (TRON.USDT, BSC.USDT, ETH.USDT), paid out of the custodian's own vault there. `amount` is in USDT units
 
 ```
-keel send --secret $KEEL_SECRET custody withdraw-usdt TRON.USDT <tron address> 1000000
+keel send custody withdraw-usdt TRON.USDT <tron address> 1000000
 ```
 
 ```
@@ -1977,7 +2007,7 @@ Options:
 Pay out of an account in your custody, signed by you as its custodian (or by a key with the `client-payouts` scope). For USDT, `--via` names the network's USDT to pay on
 
 ```
-keel send --secret $KEEL_SECRET custody pay-out <user address> USDT <tron address> 1000000 --via TRON.USDT --fee <fee account address>=50000
+keel send custody pay-out <user address> USDT <tron address> 1000000 --via TRON.USDT --fee <fee account address>=50000
 ```
 
 ```
@@ -2002,7 +2032,7 @@ Options:
 Credit deposits to your users on hold (`on`) until you release them, or straight to their balance (`off`)
 
 ```
-keel send --secret $KEEL_SECRET custody hold-deposits on
+keel send custody hold-deposits on
 ```
 
 ```
@@ -2022,7 +2052,7 @@ Options:
 Release a held deposit of `owner`: to the owner, or with `--to` to another account in your custody
 
 ```
-keel send --secret $KEEL_SECRET custody release <user address> USDT 1000000
+keel send custody release <user address> USDT 1000000
 ```
 
 ```
@@ -2045,7 +2075,7 @@ Options:
 Move a custody balance to other accounts of the same client (its escrow account, the buyer, a fee account). No coins move. Several `--to` are one posting: all of them happen or none
 
 ```
-keel send --secret $KEEL_SECRET custody transfer USDT --to <buyer address>=1000000 --on-behalf-of <seller address> --memo trade-34
+keel send custody transfer USDT --to <buyer address>=1000000 --on-behalf-of <seller address> --memo trade-34
 ```
 
 ```
@@ -2068,7 +2098,7 @@ Options:
 Rotate this client's vault on a chain to a fresh key of its own: the new key, its chain code and the URL of the signer serving it (the old signer keeps serving the draining generation)
 
 ```
-keel send --secret $KEEL_SECRET custody rotate TRON --public-key <33-byte key hex> --chain-code <64 hex> --signer-url https://signer-2.example.com
+keel send custody rotate TRON --public-key <33-byte key hex> --chain-code <64 hex> --signer-url https://signer-2.example.com
 ```
 
 ```
@@ -2092,7 +2122,7 @@ Options:
 Drop a scheduled rotation before it activates
 
 ```
-keel send --secret $KEEL_SECRET custody cancel-rotation TRON
+keel send custody cancel-rotation TRON
 ```
 
 ```
@@ -2112,7 +2142,7 @@ Options:
 Retire a draining generation once its grace is over (the custodian itself, or an observer reporting it empty)
 
 ```
-keel send --secret $KEEL_SECRET custody retire TRON <client address> 1
+keel send custody retire TRON <client address> 1
 ```
 
 ```
@@ -2134,7 +2164,7 @@ Options:
 Let `key` sign for this account within `--scope`: `markets`, `p2p`, `client-ops` (a client's service: attestations, custody addresses, transfers and swaps), `client-payouts` (payouts from the accounts in its custody), or a sum of their bits
 
 ```
-keel send --secret $KEEL_SECRET session authorize <session key address> --scope client-ops --expires-in-secs 2505600
+keel send session authorize <session key address> --scope client-ops --expires-in-secs 2505600
 ```
 
 ```
@@ -2161,7 +2191,7 @@ Options:
 Stop `key` from signing for this account
 
 ```
-keel send --secret $KEEL_SECRET session revoke <session key address>
+keel send session revoke <session key address>
 ```
 
 ```
@@ -2181,11 +2211,11 @@ Options:
 Quote both sides of a pair for the house market maker (the account governance named as house operator)
 
 ```
-keel send --secret $KEEL_SECRET house-quote BTC-USDT --bid 100000@64900000000 --ask 100000@65100000000 --valid-until 120000
+keel send house-quote BTC-USDT --bid 100000@64900000000 --ask 100000@65100000000 --valid-until 120000
 ```
 
 ```
-Usage: keel send --secret <SECRET> house-quote [OPTIONS] --valid-until <VALID_UNTIL> <PAIR>
+Usage: keel send house-quote [OPTIONS] --valid-until <VALID_UNTIL> <PAIR>
 
 Arguments:
   <PAIR>  
@@ -2204,11 +2234,11 @@ Options:
 Buy extra action capacity for today with KEEL
 
 ```
-keel send --secret $KEEL_SECRET buy-budget 500
+keel send buy-budget 500
 ```
 
 ```
-Usage: keel send --secret <SECRET> buy-budget [OPTIONS] <ACTIONS>
+Usage: keel send buy-budget [OPTIONS] <ACTIONS>
 
 Arguments:
   <ACTIONS>  
@@ -2224,11 +2254,11 @@ Options:
 Lock KEEL (in orcas) for action capacity; the first lock of an address is free when it locks at least `budget.free_lock_min_keel`
 
 ```
-keel send --secret $KEEL_SECRET lock-budget 100000000
+keel send lock-budget 100000000
 ```
 
 ```
-Usage: keel send --secret <SECRET> lock-budget [OPTIONS] <AMOUNT>
+Usage: keel send lock-budget [OPTIONS] <AMOUNT>
 
 Arguments:
   <AMOUNT>  
@@ -2244,11 +2274,11 @@ Options:
 Start returning locked KEEL (in orcas); it arrives after `budget.unlock_delay_secs`
 
 ```
-keel send --secret $KEEL_SECRET unlock-budget 100000000
+keel send unlock-budget 100000000
 ```
 
 ```
-Usage: keel send --secret <SECRET> unlock-budget [OPTIONS] <AMOUNT>
+Usage: keel send unlock-budget [OPTIONS] <AMOUNT>
 
 Arguments:
   <AMOUNT>  
@@ -2264,11 +2294,11 @@ Options:
 A client buys a plan period at this tier (1-based), starting now. Its account must have the tier's KEEL locked and hold the fee in the stable asset. A higher tier than the running one upgrades
 
 ```
-keel send --secret $KEEL_SECRET buy-plan 1
+keel send buy-plan 1
 ```
 
 ```
-Usage: keel send --secret <SECRET> buy-plan [OPTIONS] <TIER>
+Usage: keel send buy-plan [OPTIONS] <TIER>
 
 Arguments:
   <TIER>  
@@ -2284,11 +2314,11 @@ Options:
 The tier a client's plan renews at when its period ends; 0 stops renewal
 
 ```
-keel send --secret $KEEL_SECRET set-plan-renewal 1
+keel send set-plan-renewal 1
 ```
 
 ```
-Usage: keel send --secret <SECRET> set-plan-renewal [OPTIONS] <TIER>
+Usage: keel send set-plan-renewal [OPTIONS] <TIER>
 
 Arguments:
   <TIER>  
@@ -2304,11 +2334,11 @@ Options:
 A client's public profile: the name it is listed under, which no other client may hold, its website and a logo. The website shows as verified once `https://<website>/.well-known/keel.txt` contains the client's address
 
 ```
-keel send --secret $KEEL_SECRET client-profile --name "Acme Exchange" --website acme.example --logo https://acme.example/logo.png
+keel send client-profile --name "Acme Exchange" --website acme.example --logo https://acme.example/logo.png
 ```
 
 ```
-Usage: keel send --secret <SECRET> client-profile [OPTIONS] --name <NAME>
+Usage: keel send client-profile [OPTIONS] --name <NAME>
 
 Options:
       --name <NAME>          
@@ -2324,7 +2354,7 @@ Options:
 Register the observer's LND identity pubkey (33-byte hex)
 
 ```
-keel send --secret $KEEL_SECRET lightning register <lightning node id>
+keel send lightning register <lightning node id>
 ```
 
 ```
@@ -2344,7 +2374,7 @@ Options:
 Move vault BTC into this observer's pool: an outbound to `to` (sats)
 
 ```
-keel send --secret $KEEL_SECRET lightning fund 1000000 <observer address>
+keel send lightning fund 1000000 <observer address>
 ```
 
 ```
@@ -2365,7 +2395,7 @@ Options:
 Announce the on-chain tx returning `amount` sats from the pool to the vault
 
 ```
-keel send --secret $KEEL_SECRET lightning sweep <bitcoin tx id> 1000000
+keel send lightning sweep <bitcoin tx id> 1000000
 ```
 
 ```
@@ -2386,7 +2416,7 @@ Options:
 Fund the pool with `amount` (smallest units) of `asset`; mints shares
 
 ```
-keel send --secret $KEEL_SECRET liquidity deposit USDT 1000000000
+keel send liquidity deposit USDT 1000000000
 ```
 
 ```
@@ -2407,7 +2437,7 @@ Options:
 Burn `shares`; the pro-rata slice of every pool asset is released after the withdraw delay
 
 ```
-keel send --secret $KEEL_SECRET liquidity withdraw 1000000
+keel send liquidity withdraw 1000000
 ```
 
 ```
@@ -2427,11 +2457,11 @@ Options:
 Raw action JSON (keel_actions::Action serde form)
 
 ```
-keel send --secret $KEEL_SECRET raw '{"Transfer":{"to":"<address>","asset":"USDT","amount":1000000}}'
+keel send raw '{"Transfer":{"to":"<address>","asset":"USDT","amount":1000000}}'
 ```
 
 ```
-Usage: keel send --secret <SECRET> raw [OPTIONS] <JSON>
+Usage: keel send raw [OPTIONS] <JSON>
 
 Arguments:
   <JSON>  
@@ -2447,19 +2477,20 @@ Options:
 Make sure an account has at least `keel` whole KEEL locked for action capacity: locks the difference, or does nothing. For service accounts (a faucet, a validator's operator key) on a network, where there is no free budget
 
 ```
-keel ensure-capacity --secret $KEEL_SECRET --keel 100
+keel ensure-capacity --keel 100
 ```
 
 ```
-Usage: keel ensure-capacity [OPTIONS] --secret <SECRET> --keel <KEEL>
+Usage: keel ensure-capacity [OPTIONS] --keel <KEEL>
 
 Options:
-      --rpc <RPC>            Node RPC base URL [default: http://127.0.0.1:5000]
-      --secret <SECRET>      
-      --chain-id <CHAIN_ID>  [default: 1]
-      --keel <KEEL>          Whole KEEL that must be locked
-      --wait <WAIT>          Poll until the receipt is available (seconds) [default: 30]
-  -h, --help                 Print help
+      --rpc <RPC>                  Node RPC base URL [default: http://127.0.0.1:5000]
+      --secret <SECRET>            The signer's secret, 64 hex. On the command line it is visible to every user of the machine in the process list while the command runs: prefer `--secret-file` or the `KEEL_SECRET` variable. `-` reads it from standard input
+      --chain-id <CHAIN_ID>        [default: 1]
+      --secret-file <SECRET_FILE>  A file holding the secret (64 hex), readable by its owner only, as `keel keygen --out` writes it
+      --keel <KEEL>                Whole KEEL that must be locked
+      --wait <WAIT>                Poll until the receipt is available (seconds) [default: 30]
+  -h, --help                       Print help
 ```
 
 ## `keel-node`
@@ -2473,15 +2504,19 @@ A validator or follower node.
 Keelchain validator
 
 ```
-keel-node --me 0@3000 --participants 0,1,2,3 --devnet --storage-dir /var/lib/keel/0
+keel-node --key-file /etc/keelchain/consensus.key --port 3000 --advertise <public ip>:3000 --genesis genesis.json --storage-dir /var/lib/keel
 ```
 
 ```
-Usage: keel-node [OPTIONS] --me <ME> --storage-dir <STORAGE_DIR>
+Usage: keel-node [OPTIONS] --storage-dir <STORAGE_DIR>
 
 Options:
       --me <ME>
-          `<seed>@<port>`: this validator's key seed and listen port
+          `<seed>@<port>`: a key derived from a small number, and the listen port. For a devnet or a test network only: such a key can be guessed, and the node refuses it on mainnet. A real node takes `--key-file` and `--port`
+      --key-file <KEY_FILE>
+          File holding this node's consensus key: a 32-byte ed25519 secret as 64 hex characters, readable by its owner only (`keel keygen --out` writes one). With `--port`
+      --port <PORT>
+          The p2p listen port, with `--key-file`
       --participants <PARTICIPANTS>
           Every validator's consensus key, including this one: a key seed (devnet) or a 64-hex ed25519 public key. Omit with `--genesis` to take the set from the genesis file's validators
       --bootstrappers <BOOTSTRAPPERS>
@@ -2523,7 +2558,9 @@ Options:
       --snapshot-interval <SNAPSHOT_INTERVAL>
           Write a state snapshot every N blocks [default: 200]
       --retain-blocks <RETAIN_BLOCKS>
-          Keep only this many blocks of journal below the newest snapshot and delete older segments (0 = keep the full history). Validators keep everything; a follower can prune [default: 0]
+          Keep this many blocks of history below the newest snapshot and delete older segments (0 = keep the full history). A node needs no history to follow or to validate: it runs on the current state. Set it on validators; leave it at 0 on the archive nodes, which are what the indexer and anyone re-verifying the chain read from [default: 0]
+      --compress-after-blocks <COMPRESS_AFTER_BLOCKS>
+          Compress history segments older than this many blocks, in place (0 = never). Old blocks and receipts still read the same, a little slower, and take a fraction of the room. For archive nodes [default: 0]
       --blocks-per-epoch <BLOCKS_PER_EPOCH>
           Consensus epoch length in blocks (default: the staking module's `epoch_length_blocks`, so validator-set changes line up)
   -h, --help
@@ -2666,6 +2703,12 @@ Options:
           Blocks per write transaction during backfill [default: 256]
       --backfill-from <BACKFILL_FROM>
           Re-scan for missing blocks from this height before following
+      --retain-days <RETAIN_DAYS>
+          Keep this many days of history (blocks, transactions, events, transfers, fills) in the database; older ranges are written to compressed files under `--archive-dir` and deleted. 0 keeps everything. Balances, orders, offers, trades and markets are not history and are never removed [env: KEEL_INDEXER_RETAIN_DAYS=] [default: 0]
+      --archive-dir <ARCHIVE_DIR>
+          Where archived history goes. Needed with a retention window [env: KEEL_INDEXER_ARCHIVE_DIR=]
+      --archive-chunk <ARCHIVE_CHUNK>
+          Blocks per archive file [env: KEEL_INDEXER_ARCHIVE_CHUNK=] [default: 100000]
   -h, --help
           Print help
   -V, --version

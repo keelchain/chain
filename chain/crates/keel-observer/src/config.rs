@@ -310,7 +310,38 @@ impl Config {
     }
 
     pub fn parse(text: &str) -> anyhow::Result<Self> {
-        Ok(toml::from_str(text)?)
+        let config: Self = toml::from_str(text)?;
+        config.check()?;
+        Ok(config)
+    }
+
+    /// Whether any external chain this observer serves is a main network,
+    /// where the coins are real.
+    pub fn serves_mainnet(&self) -> bool {
+        let main = |n: Option<Network>| n == Some(Network::Mainnet);
+        main(self.bitcoin.as_ref().map(|c| c.network))
+            || main(self.ethereum.as_ref().map(|c| c.network))
+            || main(self.bsc.as_ref().map(|c| c.network))
+            || main(self.solana.as_ref().map(|c| c.network))
+            // Tron has no network setting (its addresses are the same on
+            // every network): the API it is pointed at says which one.
+            || self
+                .tron
+                .as_ref()
+                .is_some_and(|c| c.api_url.contains("api.trongrid.io"))
+    }
+
+    /// The development signer (`tss_url = "local:<seed>"`) holds the whole
+    /// vault key in this process and in this file. It is refused wherever
+    /// the vault holds real coins: there the key exists only as threshold
+    /// shares on separate machines (`keel-tss`).
+    fn check(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            !(self.tss_url.starts_with("local:") && self.serves_mainnet()),
+            "tss_url = \"local:...\" is the single-key development signer and is refused on a main network: \
+             run keel-tss and set tss_url to it"
+        );
+        Ok(())
     }
 
     /// The observer key from `KEEL_OBSERVER_SECRET`.
@@ -397,6 +428,31 @@ leader_timeout_secs = 900
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_development_signer_is_refused_on_a_main_network() {
+        let example = EXAMPLE.to_string();
+        // The example is a devnet config and uses the signer daemon.
+        let dev = example.replace(
+            "tss_url = \"http://127.0.0.1:7100\"",
+            "tss_url = \"local:0707070707070707070707070707070707070707070707070707070707070707\"",
+        );
+        assert_ne!(dev, example, "the example names the signer daemon");
+        assert!(Config::parse(&dev).is_ok(), "fine on test networks");
+        let main = dev.replacen("network = \"regtest\"", "network = \"mainnet\"", 1);
+        assert_ne!(main, dev);
+        let error = Config::parse(&main).unwrap_err().to_string();
+        assert!(error.contains("refused on a main network"), "{error}");
+        // The threshold signer on mainnet is what is wanted.
+        let main_tss = example.replacen("network = \"regtest\"", "network = \"mainnet\"", 1);
+        assert!(Config::parse(&main_tss).unwrap().serves_mainnet());
+        // Tron is told apart by the API it is pointed at.
+        let tron = Config::parse(&dev).unwrap();
+        if let Some(t) = &tron.tron {
+            let pointed = dev.replace(&t.api_url, "https://api.trongrid.io");
+            assert!(Config::parse(&pointed).is_err());
+        }
+    }
 
     #[test]
     fn example_config_parses() {

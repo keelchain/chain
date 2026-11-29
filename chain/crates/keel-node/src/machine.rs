@@ -23,7 +23,7 @@ use keel_vm::{apply_block, check_admission, receipt::Receipt, BlockContext, Stat
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fs::{self, File, OpenOptions},
-    io::{Read as _, Seek as _, SeekFrom, Write as _},
+    io::{Seek as _, SeekFrom, Write as _},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Instant,
@@ -395,8 +395,8 @@ impl Storage {
     fn replay_above(&mut self, above: u64) -> anyhow::Result<Vec<JournalEntry>> {
         let mut out = Vec::new();
         for from in crate::archive::segments(&self.dir)? {
-            let mut buf = Vec::new();
-            File::open(crate::archive::journal_path(&self.dir, from))?.read_to_end(&mut buf)?;
+            let buf =
+                crate::archive::read_segment_file(&crate::archive::journal_path(&self.dir, from))?;
             let mut pos = 0usize;
             while pos + 4 <= buf.len() {
                 let len = u32::from_le_bytes([buf[pos], buf[pos + 1], buf[pos + 2], buf[pos + 3]])
@@ -455,8 +455,10 @@ impl Storage {
         for w in froms.windows(2) {
             let (from, next) = (w[0], w[1]);
             if next.saturating_sub(1) < below {
-                let _ = fs::remove_file(crate::archive::journal_path(&self.dir, from));
-                let _ = fs::remove_file(crate::archive::receipts_path(&self.dir, from));
+                crate::archive::remove_segment_file(&crate::archive::journal_path(&self.dir, from));
+                crate::archive::remove_segment_file(&crate::archive::receipts_path(
+                    &self.dir, from,
+                ));
                 removed.push(from);
             }
         }
@@ -464,6 +466,30 @@ impl Storage {
             info!(segments = removed.len(), below, "pruned journal segments");
         }
         Ok(removed)
+    }
+
+    /// Compresses closed segments whose blocks are all below `below`, at
+    /// most `limit` of them a call so a node catching up on years of plain
+    /// history spreads the work over many snapshots. Returns how many.
+    fn compress(&mut self, below: u64, limit: usize) -> anyhow::Result<usize> {
+        let froms = crate::archive::segments(&self.dir)?;
+        let mut done = 0;
+        for w in froms.windows(2) {
+            let (from, next) = (w[0], w[1]);
+            if done >= limit || next.saturating_sub(1) >= below {
+                break;
+            }
+            if crate::archive::is_compressed(&self.dir, from) {
+                continue;
+            }
+            let (before, after) = crate::archive::compress_segment(&self.dir, from)?;
+            info!(
+                segment = from,
+                before, after, "compressed a history segment"
+            );
+            done += 1;
+        }
+        Ok(done)
     }
 
     fn write_snapshot_files(
@@ -609,6 +635,9 @@ pub struct VmMachine {
     snapshot_interval: u64,
     /// Blocks of journal kept below the newest snapshot (0 = archive all).
     retain_blocks: u64,
+    /// Segments older than this many blocks are compressed in place (0 =
+    /// never).
+    compress_after: u64,
     updates: broadcast::Sender<BlockUpdate>,
     boundaries: Arc<Mutex<BTreeMap<u64, Boundary>>>,
     dir: PathBuf,
@@ -660,6 +689,11 @@ fn digest_of(hash: [u8; 32]) -> Digest {
 }
 
 impl VmMachine {
+    /// Compress history segments older than this many blocks (0 = never).
+    pub fn set_compress_after(&mut self, blocks: u64) {
+        self.compress_after = blocks;
+    }
+
     /// Open storage under `dir`; start from `genesis` unless a snapshot or
     /// journal exists, in which case the durable state wins.
     pub fn open(
@@ -726,6 +760,7 @@ impl VmMachine {
             tip,
             snapshot_interval: snapshot_interval.max(1),
             retain_blocks,
+            compress_after: 0,
             updates,
             boundaries: shared.boundaries.clone(),
             dir: dir.to_path_buf(),
@@ -807,19 +842,35 @@ impl StateMachine for VmMachine {
             };
             if height.get().is_multiple_of(self.snapshot_interval) {
                 match self.storage.write_snapshot(height.get(), &state) {
-                    Ok(()) if self.retain_blocks > 0 => {
-                        let below = height.get().saturating_sub(self.retain_blocks);
-                        match self.storage.prune(below) {
-                            Ok(removed) if !removed.is_empty() => self
-                                .archive
-                                .lock()
-                                .expect("archive lock")
-                                .prune_segments(&removed),
-                            Ok(_) => {}
-                            Err(e) => warn!(?e, "prune failed"),
+                    Ok(()) => {
+                        if self.retain_blocks > 0 {
+                            let below = height.get().saturating_sub(self.retain_blocks);
+                            match self.storage.prune(below) {
+                                Ok(removed) if !removed.is_empty() => self
+                                    .archive
+                                    .lock()
+                                    .expect("archive lock")
+                                    .prune_segments(&removed),
+                                Ok(_) => {}
+                                Err(e) => warn!(?e, "prune failed"),
+                            }
+                        }
+                        if self.compress_after > 0 {
+                            // Never the segments a restart replays: those
+                            // above the older of the two snapshots kept.
+                            let floor = self
+                                .compress_after
+                                .max(self.snapshot_interval.saturating_mul(3));
+                            let below = height.get().saturating_sub(floor);
+                            match self.storage.compress(below, 2) {
+                                Ok(n) if n > 0 => {
+                                    self.archive.lock().expect("archive lock").forget_unpacked()
+                                }
+                                Ok(_) => {}
+                                Err(e) => warn!(?e, "compressing history failed"),
+                            }
                         }
                     }
-                    Ok(()) => {}
                     Err(e) => warn!(?e, "snapshot failed"),
                 }
             }
@@ -1045,6 +1096,61 @@ mod tests {
         let (m2, shared2) = VmMachine::open(&dir, genesis.build(), 2, 2).unwrap();
         assert_eq!(m2.tip(), (tip, hash));
         assert_eq!(shared2.archive.lock().unwrap().oldest(), Some(3));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn old_segments_are_compressed_and_still_served_across_a_restart() {
+        let alice = Keypair::from_seed(1);
+        let dir = std::env::temp_dir().join(format!("keel-compress-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let genesis = Genesis::devnet(CHAIN_ID_DEVNET, &[alice.address()], vec![]);
+        // Snapshot every 2 blocks, keep all history, compress what is old.
+        let (mut m, shared) = VmMachine::open(&dir, genesis.build(), 2, 0).unwrap();
+        m.set_compress_after(1);
+        for h in 1..=21u64 {
+            shared
+                .mempool
+                .lock()
+                .unwrap()
+                .insert(&shared.state.lock().unwrap(), transfer(&alice, h - 1))
+                .unwrap();
+            let payload = m.build(Height::new(h - 1), h);
+            m.apply(Height::new(h), 1_000 + h, [1u8; 32], &payload);
+        }
+        let segments = crate::archive::segments(&dir).unwrap();
+        assert_eq!(segments.first(), Some(&1), "nothing was deleted");
+        let packed: Vec<u64> = segments
+            .iter()
+            .copied()
+            .filter(|s| crate::archive::is_compressed(&dir, *s))
+            .collect();
+        assert!(!packed.is_empty(), "old segments were compressed");
+        // The floor is three snapshot intervals: what a restart replays
+        // (above the older of the two snapshots kept) stays plain.
+        assert!(packed.iter().all(|s| *s + 1 < 20 - 6), "{packed:?}");
+        let read_all = |shared: &Shared| {
+            let a = shared.archive.lock().unwrap();
+            (1..=21u64)
+                .map(|h| {
+                    (
+                        a.meta(h).unwrap().timestamp,
+                        a.receipts(h).unwrap().len(),
+                        a.actions(h).unwrap().len(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let before = read_all(&shared);
+        assert!(before
+            .iter()
+            .all(|(t, r, a)| *t > 1_000 && *r == 1 && *a == 1));
+        let (tip, hash) = m.tip();
+        drop(m);
+        let (m2, shared2) = VmMachine::open(&dir, genesis.build(), 2, 0).unwrap();
+        assert_eq!(m2.tip(), (tip, hash));
+        assert_eq!(read_all(&shared2), before);
+        assert_eq!(shared2.archive.lock().unwrap().oldest(), Some(1));
         let _ = fs::remove_dir_all(&dir);
     }
 

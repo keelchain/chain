@@ -42,6 +42,8 @@ sudo ufw default deny incoming
 sudo ufw default allow outgoing
 sudo ufw allow 22/tcp
 sudo ufw allow 3000/tcp
+# Lightning peers reach the node here (only used with KEEL_LIGHTNING=1).
+sudo ufw allow 9735/tcp
 sudo ufw allow 51820/udp
 sudo ufw allow in on keel to any port 7000 proto tcp
 sudo ufw allow in on keel to any port 9100 proto tcp

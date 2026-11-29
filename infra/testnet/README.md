@@ -28,6 +28,7 @@ Secrets:
 |---|---|
 | `SSH_PRIVATE_KEY` | deploy key accepted by every host's deploy user (passwordless sudo) |
 | `KEEL_VALIDATOR_SEED_<i>` | decimal u64 per host: the host's consensus key and its validator/observer account. Changing one means a new chain (`reset_chain`). |
+| `KEEL_CONSENSUS_KEY_<i>`, `KEEL_OBSERVER_SECRET_<i>` | 64 hex each; with the `KEEL_VALIDATOR_ACCOUNTS` variable they replace the seed for host `i`: a consensus key that only signs blocks, an observer and operating key, and a validator account whose key is never on a host. Required on mainnet; made and uploaded by `infra/mainnet/keys.sh`. Changing them means a new chain |
 | `WG_PRIVATE_KEY_<i>` | the host's WireGuard private key (`prepare-host.sh` creates it in `/etc/wireguard/keel.key`) |
 | `KEEL_TSS_PASSPHRASE` | encrypts every host's share of the vault key |
 | `KEEL_TSS_SECRET` | 64 hex; HMAC key of the signer set's transport |
@@ -57,8 +58,13 @@ Variables:
 | `KEEL_VALIDATOR_BOND` | optional; KEEL bonded per validator at genesis (smallest units, default 100,000 KEEL) |
 | `KEEL_ATTESTER`, `KEEL_ARBITRATOR` | 64-hex addresses of keys I hold off the boxes; default to host 0's account when unset |
 | `KEEL_GENESIS_FUNDS` | optional extra credits, comma separated `<address>:<ASSET>:<amount>` |
+| `KEEL_VALIDATOR_ACCOUNTS` | with separate keys: the validator account address of each host, comma separated in host order (bond, rewards, votes) |
 | `KEEL_ALLOCATION` | optional; `default` issues the tokenomics allocation at genesis (25% of the 21B cap to the treasury, 15% team, 10% liquidity; community and validator rewards are minted over time). Unset: no allocation, and the treasury holds only what fees bring it. It is part of the genesis, so changing it means `reset_chain` |
-| `KEEL_NODE_EXTRA_ARGS` | optional extra `keel-node` flags on every host, e.g. `--extra-peers <follower key>` |
+| `KEEL_TEAM_GRANTS` | with `KEEL_ALLOCATION=default`: the team grants, `<address>:<basis points of the team bucket>` comma separated. Each grant vests (nothing for a year, fully vested at four). What is not granted stays in a reserve no action can move, so on mainnet the shares must add up to exactly 10000 and the genesis is refused otherwise |
+| `KEEL_LIGHTNING` | optional; `1` runs a Lightning node (LND) on host 0 beside the observer: `lightning.sh` installs it, creates its wallet (test networks only; on mainnet the wallet is created by hand), and the observer registers the node on the chain and serves deposit invoices at `/ln/`. A node that is not ready never fails the deploy. Channels are opened by hand: see "Lightning" below |
+| `KEEL_INDEXER_RETAIN_DAYS` | optional; days of history the read API keeps in its database. Older ranges are written as compressed files under `/var/lib/keelchain/archive`, served at `/archive/` and listed by `GET /api/v1/archive`. 0 or unset keeps everything (`docs/storage.md`) |
+| `KEEL_OPERATING_FLOAT` | the KEEL, in orcas, each host's operating account starts with (default 1,000,000 KEEL on a test network). Required on mainnet, where it is a stated number: it comes out of the community share and circulates from the first block |
+| `KEEL_NODE_EXTRA_ARGS` | optional extra `keel-node` flags on every host, e.g. `--extra-peers <follower key>` For disk: `--retain-blocks <n>` on validators, `--compress-after-blocks <n>` on an archive node (`docs/storage.md`) |
 | `BITCOIN_RPC_URL`, `BITCOIN_RPC_USER`, `BITCOIN_WALLET` | `http://127.0.0.1:38332` (host 0), `keel`, `keel-vault-watch` (suffixed with the host index) |
 | `INDEXER_PG_CONTAINER` | the Postgres container the indexer database lives in (recreated on reset) |
 | `TRON_API_URL`, `TRON_USDT_CONTRACT` | `https://nile.trongrid.io`, the Nile USDT contract |
@@ -107,6 +113,34 @@ Bitcoin checkpoints go through governance: host 0 proposes daily
 matches its own view of Bitcoin (`keel-vote.timer`, every ten minutes), and
 host 0 executes after the timelock. Two of three validators
 carry a proposal.
+
+## Lightning
+
+With `KEEL_LIGHTNING=1` host 0 runs LND against the host's Bitcoin node.
+The deploy does the mechanical part; liquidity is yours:
+
+1. **Check the node:** `/opt/keelchain/lightning.sh status` on the host.
+   It prints the node id and whether it is synced. The chain shows the
+   node once the observer has registered it: `GET /rpc/v1/lightning`.
+2. **Lend it coins from the vault:** `keel send lightning fund <sats>
+   <the node's on-chain address>` with the observer key (`lncli
+   newaddress p2wkh` gives the address). This is an ordinary vault payout,
+   signed by the observers, and it raises the node's pool on the chain.
+3. **Open a channel** to a well-connected node of the same Bitcoin network:
+   `lncli connect <id>@<host>:9735`, then `lncli openchannel --node_key
+   <id> --local_amt <sats>`. Outbound capacity pays withdrawals; inbound
+   capacity receives deposits, so a new node needs a peer that opens a
+   channel back, or some of its balance pushed to the other side.
+4. **Try it:** Keel Wallet, Receive, "Receive BTC over Lightning".
+
+What can go wrong and what the chain does: an invoice above the deposit
+limit or above the room left in the pool is not issued at all; a deposit
+is credited only once, by its payment hash; a withdrawal the node cannot
+route is refunded in full after `lightning_payout_timeout_blocks`.
+
+The node's wallet password and, on a test network, its seed are in
+`/etc/keelchain/` (root only), so they are in the host's backup when the
+backup is encrypted. Port 9735 has to be open (`prepare-host.sh`).
 
 ## Operations
 
@@ -245,9 +279,9 @@ piped into `gh`, never pasted into a terminal or a chat.
 8. **Deploy, then the ceremony.**
 
    ```bash
-   gh workflow run deploy-testnet.yml -R $R --ref main -f reset_chain=true   # first run, or a new chain
+   gh workflow run deploy-testnet.yml -R $R --ref bleeding-edge -f reset_chain=true   # first run, or a new chain
    gh run watch -R $R
-   gh workflow run tss-ceremony.yml -R $R --ref main -f epoch=1 -f chains=BTC,TRON,BSC,SOL
+   gh workflow run tss-ceremony.yml -R $R --ref bleeding-edge -f epoch=1 -f chains=BTC,TRON,BSC,SOL
    gh run watch -R $R
    ```
 

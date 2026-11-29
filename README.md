@@ -70,10 +70,14 @@ the consensus chaos cases.
 ## Testnet
 
 The testnet is deployed only through GitHub Actions
-(`.github/workflows/deploy-testnet.yml`): every push to `main` builds the
+(`.github/workflows/deploy-testnet.yml`): every push to `bleeding-edge` builds the
 binaries, the explorer, the site and the wallet packages and installs them on
 the box. Secrets and settings live in the `testnet` GitHub environment;
 `infra/testnet/README.md` lists them and `docs/testnet.md` describes what runs.
+
+`main` is the branch mainnet runs: it deploys only by hand, into its own
+environment, and never resets a chain (`docs/dev-rules.md`, "Branches";
+`infra/mainnet/README.md` for a launch).
 `onboard-client.yml` gives a client account its roles and starting balances.
 
 ## Read next
@@ -89,5 +93,5 @@ the box. Secrets and settings live in the `testnet` GitHub environment;
 - `docs/wallet.md`: the wallet's provider API and key model.
 - `docs/launch.md`: the brand, hosting and the plan for third-party clients.
 
-Contact: mohab@keelchain.com (partnerships, API access, roles),
-support@keelchain.com, wallet@keelchain.com.
+Contact: support@keelchain.com (questions, partnerships, API access,
+roles), wallet@keelchain.com.

@@ -93,3 +93,19 @@ export async function fetchAccount(rpc: string, address: string): Promise<Accoun
   const capacity = parseCapacity(j);
   return { nonce: Number(j.nonce ?? 0), balances: Array.isArray(j.balances) ? j.balances : [], ...(j.tier !== undefined ? { tier: j.tier } : {}), ...(capacity ? { capacity } : {}) };
 }
+
+/** The limits in force for Lightning withdrawals, from the node's `/v1/lightning`. */
+export interface LightningLimits {
+  enabled: boolean;
+  maxWithdrawSats: number;
+  maxFeeBps: number;
+  minFeeSats: number;
+}
+
+export async function fetchLightningLimits(rpc: string): Promise<LightningLimits | null> {
+  const res = await fetch(`${rpc.replace(/\/$/, '')}/v1/lightning`);
+  if (!res.ok) return null;
+  const j = (await res.json()) as { enabled?: boolean; params?: Record<string, unknown> };
+  const p = j.params ?? {};
+  return { enabled: j.enabled !== false, maxWithdrawSats: Number(p['max_withdraw_sats'] ?? 0), maxFeeBps: Number(p['max_fee_bps'] ?? 0), minFeeSats: Number(p['min_fee_sats'] ?? 0) };
+}
