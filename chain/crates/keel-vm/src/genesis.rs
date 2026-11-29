@@ -103,17 +103,17 @@ pub struct Allocation {
 }
 
 impl Default for Allocation {
-    /// Decided 2026-11-16: 40% treasury, 15% team (1-year cliff, 4-year
-    /// linear) and 10% liquidity issued at genesis; 25% community and 10%
-    /// validators minted over time by usage and by block. The former 5%
-    /// reserve is folded into the treasury.
+    /// Half issued at genesis, half minted (2026-11-29): 25% treasury, 15%
+    /// team (1-year cliff, 4-year linear) and 10% liquidity issued at
+    /// genesis; 25% community and 25% validators minted over time, by usage
+    /// and by block. Before that the treasury had 40% and validators 10%.
     fn default() -> Self {
         Self {
             total_supply: crate::modules::rewards::KEEL_CAP,
-            treasury_bps: 4_000,
+            treasury_bps: 2_500,
             community_bps: 2_500,
             team_bps: 1_500,
-            validators_bps: 1_000,
+            validators_bps: 2_500,
             liquidity_bps: 1_000,
             team: Vec::new(),
             team_cliff_secs: 365 * 86_400,

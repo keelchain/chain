@@ -5,8 +5,8 @@
 - Hard cap: **21,000,000,000 KEEL**. The smallest unit is the **orca**:
   1 KEEL = 1,000,000 orcas, so every KEEL amount on the chain, in the
   RPC and in the SDK is a count of orcas.
-- 65% is issued at genesis (treasury, team, liquidity). The other 35% does
-  not exist until the chain mints it: 10% as the **block reward** to
+- Half is issued at genesis (treasury, team, liquidity). The other half
+  does not exist until the chain mints it: 25% as the **block reward** to
   validators and 25% as the **community reward** to the users who pay
   fees. Both are capped, so total supply converges to the cap and never
   passes it; both schedules are constants in `modules::rewards`, changed
@@ -16,18 +16,28 @@
 
 ## Genesis allocation (defaults in code: `keel_vm::genesis::Allocation`)
 
+`allocation.md` is the full page on supply: each bucket in KEEL, the
+block reward year by year, who receives what, and how to check it.
+
 | Bucket | Share | Where it sits | How it moves |
 |---|---|---|---|
-| DAO treasury | 40% (the former 5% reserve folded in) | system `treasury`, issued at genesis | `TreasurySpend` proposals; also receives half of every fee |
+| DAO treasury | 25% | system `treasury`, issued at genesis | `TreasurySpend` proposals; also receives half of every fee |
 | Community rewards | 25% | not issued; a cap in `state.rewards` | minted to a user for every protocol fee it pays, `COMMUNITY_KEEL_PER_USD` (10 KEEL) per dollar of fee, until the cap is reached. The KEEL awards already promised by the platform are paid at genesis, line by line, out of this share |
-| Team and early contributors | 15% | `vesting` (granted) + `team_reserve` (ungranted), issued at genesis | 1-year cliff, then linear over 4 years, released every block; ungranted remainder by proposal |
-| Validators | 10% | not issued; a cap in `state.rewards` | the block reward: 262.5M KEEL in the first year, halving every four years by time, a tenth of each block's mint to its proposer and the rest to the epoch payout |
+| Team and early contributors | 15% | `vesting` (granted) + `team_reserve` (ungranted), issued at genesis | nothing for a year, a quarter at the one-year mark, fully vested at four years, released every block; the ungranted remainder has no action that moves it yet |
+| Validators | 25% | not issued; a cap in `state.rewards` | the block reward: 656.25M KEEL in the first year, halving every four years by time, a tenth of each block's mint to its proposer and the rest to the epoch payout |
 | Liquidity (house maker + stablecoin) | 10% | system `swap_pool`, issued at genesis | the house maker's inventory from block one |
 
 Shares are basis points and must sum to 10,000; `total_supply` defaults
-to the cap. `keel genesis-from-export --allocation alloc.json` overrides
-them; `--no-allocation` skips the genesis issuance on test networks, which
-still mint the two rewards up to the default caps.
+to the cap. `keel genesis-build --allocation default` issues them for a
+new network and `--allocation alloc.json` overrides them (the same flag on
+`keel genesis-from-export`). Without the flag nothing is issued at
+genesis, which is how the testnet has run so far; the two rewards are
+still minted up to the default caps.
+
+The split was 40% treasury and 10% validators until 2026-11-29. It moved
+to 25% and 25% so that half of the supply is earned by the people who
+secure and use the chain instead of being issued to a treasury on day
+one.
 
 ### Open before mainnet
 

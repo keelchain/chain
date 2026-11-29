@@ -162,6 +162,7 @@ jobs:
           KEEL_ATTESTER: ${{ vars.KEEL_ATTESTER }}
           KEEL_ARBITRATOR: ${{ vars.KEEL_ARBITRATOR }}
           KEEL_GENESIS_FUNDS: ${{ vars.KEEL_GENESIS_FUNDS }}
+          KEEL_ALLOCATION: ${{ vars.KEEL_ALLOCATION }}
           KEEL_VALIDATOR_BOND: ${{ vars.KEEL_VALIDATOR_BOND || '100000000000' }}
         run: |
           chmod +x bin/*
@@ -192,6 +193,10 @@ jobs:
           [ -n "$KEEL_OBSERVER_THRESHOLD" ] && ARGS="$ARGS --observer-threshold $KEEL_OBSERVER_THRESHOLD"
           ARGS="$ARGS --attester ${KEEL_ATTESTER:-$HOST0} --arbitrator ${KEEL_ARBITRATOR:-$HOST0}"
           for f in $(echo "${KEEL_GENESIS_FUNDS:-}" | tr ',' ' '); do ARGS="$ARGS --fund $f"; done
+          # The tokenomics allocation (40% of the cap to the treasury, and so on)
+          # is issued only when asked for: it changes the genesis, so it takes
+          # effect with a reset.
+          [ "${KEEL_ALLOCATION:-}" = default ] && ARGS="$ARGS --allocation default"
           # shellcheck disable=SC2086
           bin/keel --chain-id "$KEEL_CHAIN_ID" genesis-build $ARGS --params-json infra/testnet/genesis-params.json --out release/genesis.json
           cat release/identities.json

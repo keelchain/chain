@@ -31,6 +31,7 @@ PAGES=(
   "explorer-api|docs/explorer-api.md|Explorer API|Alias of the read API page."
   "how-it-works|docs/how-it-works.md|How the chain works|Consensus, issuance, governance, fees, wallets, custody, markets, P2P trading and the resilience scenarios."
   "governance|docs/governance.md|What governance can change|Every parameter a vote or the parameter admin can move, with defaults and bounds; the fee switch and the activation floor; what is fixed by the protocol."
+  "allocation|docs/allocation.md|KEEL allocation|How many KEEL will ever exist, who they go to and when: the five buckets, the block reward schedule, the community reward, vesting, and how to check it on a running network."
   "tokenomics|docs/tokenomics.md|Tokenomics|KEEL supply, allocation and the fee model."
   "testnet|docs/testnet.md|The public testnet|What runs where, how to fund an account and how clients are onboarded."
   "whitepaper|docs/whitepaper.md|Whitepaper|Why a chain, and why this shape."

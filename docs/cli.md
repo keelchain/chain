@@ -193,6 +193,8 @@ Options:
           `<address hex>:<ASSET>:<amount in smallest units>`; repeat per credit
       --params-json <PARAMS_JSON>
           JSON object of `Params` overrides; `budget` merges field by field
+      --allocation <ALLOCATION>
+          The KEEL allocation issued at genesis: `default` for the tokenomics split (25% treasury, 15% team, 10% liquidity issued; community and validators minted over time), or a JSON file of `keel_vm::genesis::Allocation`. Omitted: no allocation, so the treasury starts empty (a test network that only needs funded keys)
       --out <OUT>
           Write the genesis here (stdout when omitted)
   -h, --help

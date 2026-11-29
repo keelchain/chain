@@ -57,6 +57,7 @@ Variables:
 | `KEEL_VALIDATOR_BOND` | optional; KEEL bonded per validator at genesis (smallest units, default 100,000 KEEL) |
 | `KEEL_ATTESTER`, `KEEL_ARBITRATOR` | 64-hex addresses of keys I hold off the boxes; default to host 0's account when unset |
 | `KEEL_GENESIS_FUNDS` | optional extra credits, comma separated `<address>:<ASSET>:<amount>` |
+| `KEEL_ALLOCATION` | optional; `default` issues the tokenomics allocation at genesis (25% of the 21B cap to the treasury, 15% team, 10% liquidity; community and validator rewards are minted over time). Unset: no allocation, and the treasury holds only what fees bring it. It is part of the genesis, so changing it means `reset_chain` |
 | `KEEL_NODE_EXTRA_ARGS` | optional extra `keel-node` flags on every host, e.g. `--extra-peers <follower key>` |
 | `BITCOIN_RPC_URL`, `BITCOIN_RPC_USER`, `BITCOIN_WALLET` | `http://127.0.0.1:38332` (host 0), `keel`, `keel-vault-watch` (suffixed with the host index) |
 | `INDEXER_PG_CONTAINER` | the Postgres container the indexer database lives in (recreated on reset) |

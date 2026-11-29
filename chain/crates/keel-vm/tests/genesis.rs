@@ -50,9 +50,9 @@ fn default_allocation_issues_what_genesis_owns_and_caps_the_rest() {
     let (g, _) = genesis_with_allocation(vec![], awards);
     let state = g.build();
     let bucket = |t: &str| sys(&state, &keel(), t) as u128;
-    // Issued at genesis: treasury (the former reserve folded in), team,
-    // liquidity, and the awards already promised.
-    assert_eq!(bucket("treasury"), KEEL_CAP * 40 / 100);
+    // Issued at genesis: treasury, team, liquidity, and the awards already
+    // promised.
+    assert_eq!(bucket("treasury"), KEEL_CAP * 25 / 100);
     assert_eq!(
         bucket("team_reserve"),
         KEEL_CAP * 15 / 100,
@@ -62,16 +62,16 @@ fn default_allocation_issues_what_genesis_owns_and_caps_the_rest() {
     assert_eq!(bucket("swap_pool"), KEEL_CAP * 10 / 100);
     // Minted over time, capped: validators by block, the community by usage
     // (less what the awards took at genesis).
-    assert_eq!(state.rewards.validator_cap, KEEL_CAP * 10 / 100);
+    assert_eq!(state.rewards.validator_cap, KEEL_CAP * 25 / 100);
     assert_eq!(state.rewards.community_cap, KEEL_CAP * 25 / 100 - awards);
     assert_eq!(state.rewards.validator_minted, 0);
-    // What genesis issued: 65% plus the awards; the rest is minted later,
+    // What genesis issued: 50% plus the awards; the rest is minted later,
     // so issued plus both caps is exactly the cap.
     let issued = state
         .ledger
         .balance(&AccountKey::new(Address::SYSTEM, keel(), "issuance").unwrap())
         as u128;
-    assert_eq!(issued, KEEL_CAP * 65 / 100 + awards);
+    assert_eq!(issued, KEEL_CAP * 50 / 100 + awards);
     assert_eq!(
         issued + state.rewards.validator_cap + state.rewards.community_cap,
         KEEL_CAP

@@ -152,8 +152,8 @@ collection time (section 5); the validators' share lands in a system
 account `validator_rewards` **in the asset the fee was paid in** (USDT,
 BTC.BTC, KEEL from client usage). And every block mints a **block reward**
 in KEEL for the time since the previous block, on a schedule that is a
-constant in the code (`modules::rewards`): 262.5 million KEEL in the first
-year, halving every four years, capped at 10% of the supply so the cap
+constant in the code (`modules::rewards`): 656.25 million KEEL in the first
+year, halving every four years, capped at 25% of the supply so the cap
 holds. A tenth of each block's mint goes straight to the validator that
 proposed it, so producing blocks earns more than holding stake; the rest
 joins `validator_rewards`. At each epoch boundary the pool is distributed: observers first take
@@ -173,18 +173,18 @@ the address from a set. This is listed in section 17.
 
 - Hard cap **21,000,000,000 KEEL**, six decimals: the smallest unit is the
   **orca**, 1 KEEL = 1,000,000 orcas, and every KEEL amount the chain
-  handles is a count of orcas. 65% is issued at
-  genesis; the other 35% is minted by the chain itself, capped, and only
+  handles is a count of orcas. Half is issued at
+  genesis; the other half is minted by the chain itself, capped, and only
   on two schedules that are constants in the code: the block reward to
-  validators (10% of supply, halving every four years) and the community
+  validators (25% of supply, halving every four years) and the community
   reward to fee payers (25% of supply, 10 KEEL per dollar of protocol
   fee). No vote can change either; a software upgrade can.
 - Genesis buckets (basis points of supply, must sum to 100%): DAO treasury
-  40%, team 15% (vesting with a one-year cliff then linear over four years,
+  25%, team 15% (vesting with a one-year cliff then linear over four years,
   released every block; the ungranted part waits in `team_reserve`),
   liquidity 10% (the house maker's inventory account `swap_pool`); and the
   two minted shares, community 25% (the KEEL awards the platform already
-  promised are paid from it at genesis, line by line) and validators 10%.
+  promised are paid from it at genesis, line by line) and validators 25%.
 - Nothing leaves a bucket without a governance proposal, except vesting,
   which the chain releases on schedule.
 - Demand for KEEL comes from bonds (validator, observer, arbitrator),

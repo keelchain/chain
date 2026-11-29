@@ -34,10 +34,10 @@ fn the_block_reward_follows_the_halving_schedule_and_pays_the_proposer() {
             .build()
             .rewards
             .validator_cap,
-        rewards::KEEL_CAP / 10,
-        "10% of the cap, by block"
+        rewards::KEEL_CAP / 4,
+        "25% of the cap, by block"
     );
-    state.rewards.validator_cap = rewards::KEEL_CAP / 10;
+    state.rewards.validator_cap = rewards::KEEL_CAP / 4;
     let mut c = Chain::new(state);
     let cap = c.state.rewards.validator_cap;
     assert_eq!(c.state.rewards.start_ms, 0);
@@ -75,7 +75,8 @@ fn the_block_reward_follows_the_halving_schedule_and_pays_the_proposer() {
     );
     assert_eq!(c.state.rewards.validator_minted, expected);
     assert!(
-        expected > 700_000 * KEEL && expected < 740_000 * KEEL,
+        // 656.25M KEEL a year is about 1.8M a day.
+        expected > 1_780_000 * KEEL && expected < 1_820_000 * KEEL,
         "{expected}"
     );
 

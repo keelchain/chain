@@ -49,6 +49,13 @@ pub struct Args {
     /// JSON object of `Params` overrides; `budget` merges field by field.
     #[arg(long)]
     pub params_json: Option<PathBuf>,
+    /// The KEEL allocation issued at genesis: `default` for the tokenomics
+    /// split (25% treasury, 15% team, 10% liquidity issued; community and
+    /// validators minted over time), or a JSON file of
+    /// `keel_vm::genesis::Allocation`. Omitted: no allocation, so the
+    /// treasury starts empty (a test network that only needs funded keys).
+    #[arg(long)]
+    pub allocation: Option<String>,
     /// Write the genesis here (stdout when omitted).
     #[arg(long)]
     pub out: Option<PathBuf>,
@@ -169,6 +176,19 @@ pub fn build(args: &Args, chain_id: u32) -> anyhow::Result<Genesis> {
         let overrides: serde_json::Value = serde_json::from_str(&text)?;
         g.params = merge_params(&g.params, &overrides)?;
     }
+    g.allocation = match args.allocation.as_deref() {
+        None => None,
+        Some("default") => Some(keel_vm::genesis::Allocation::default()),
+        Some(path) => Some(
+            serde_json::from_str(
+                &std::fs::read_to_string(path).with_context(|| format!("read {path}"))?,
+            )
+            .with_context(|| format!("{path}: not an Allocation"))?,
+        ),
+    };
+    if let Some(alloc) = &g.allocation {
+        anyhow::ensure!(alloc.bps_ok(), "allocation shares must sum to 10000 bps");
+    }
     if let Some(h) = args.house_operator.as_deref() {
         // The house operator is not part of `Genesis`; it is set by the
         // param admin after launch. Reject the flag until it is.
@@ -229,6 +249,7 @@ mod tests {
                 5_000_000_000_000u64
             )],
             params_json: None,
+            allocation: None,
             out: None,
         }
     }
@@ -244,6 +265,26 @@ mod tests {
         let state = g.build();
         assert!(state.ledger.audit().mismatches.is_empty());
         assert_eq!(state.staking.validators.len(), 3);
+    }
+
+    #[test]
+    fn the_allocation_is_issued_only_when_asked_for() {
+        let keel = keel_types::Asset::new("KEEL");
+        let treasury = |a: &Args| {
+            let state = build(a, 3).unwrap().build();
+            assert!(state.ledger.audit().mismatches.is_empty());
+            let key = keel_vm::modules::tokens::system_key(&keel, "treasury");
+            state.ledger.balance(&key).max(0) as u128
+        };
+        // Without the flag the treasury starts empty, as the testnet's does.
+        assert_eq!(treasury(&args()), 0);
+        // `default` issues 25% of the 21B cap to it.
+        let mut with = args();
+        with.allocation = Some("default".into());
+        assert_eq!(treasury(&with), 5_250_000_000u128 * 1_000_000);
+        let mut bad = args();
+        bad.allocation = Some("/nonexistent/allocation.json".into());
+        assert!(build(&bad, 3).is_err());
     }
 
     #[test]

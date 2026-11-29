@@ -5,6 +5,26 @@ Dates are UTC.
 
 ## Unreleased
 
+- Docs: **KEEL allocation** (2026-11-29). A new page, `allocation.md`:
+  each bucket in KEEL, when it exists and who can move it, the block
+  reward year by year, who earns the community reward, vesting, what a
+  vote can and cannot change, and the calls that check it on a running
+  network.
+- **Allocation: half issued, half minted** (2026-11-29). The default
+  genesis allocation moves from 40% treasury and 10% validators to 25%
+  and 25%. Community 25%, team 15% and liquidity 10% are unchanged. Half
+  of the 21 billion cap is now minted over time (block rewards and
+  community rewards) instead of 35%. The block reward scales with the
+  validator share: 656.25M KEEL in the first year, up from 262.5M,
+  halving every four years as before. It applies to a network whose
+  genesis is built with the allocation; a running network is unchanged.
+- **The network genesis can issue the allocation** (2026-11-29). `keel
+  genesis-build` had no way to issue the KEEL allocation, so a network
+  built with it (the testnet) started with an empty treasury.
+  `--allocation default` issues the tokenomics split, and `--allocation
+  <file>` a custom one; the deploy passes it when the `KEEL_ALLOCATION`
+  variable is `default`. It is part of the genesis: on the testnet it
+  takes effect with the next reset.
 - Explorer: **your bond on the Governance page** (2026-11-29). A
   connected account with bonded KEEL sees its voting weight and can
   unbond part or all of an arbitrator bond, with the amount checked

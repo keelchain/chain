@@ -307,7 +307,7 @@ activation height so old blocks replay unchanged):
 - The ledger rules: no action freezes, seizes or edits a balance; a vault
   pays nothing without an observer quorum; the reserve invariant halts an
   asset whose reserves fall below user liabilities.
-- What the chain mints and when: the block reward (10% of supply, 262.5
+- What the chain mints and when: the block reward (25% of supply, 656.25
   million KEEL in the first year halving every four years, a tenth of each
   block to its proposer) and the community reward (25% of supply, 10 KEEL
   per dollar of protocol fee to the payer). Both are constants in

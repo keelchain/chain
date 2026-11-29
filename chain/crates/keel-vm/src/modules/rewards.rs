@@ -40,7 +40,7 @@ pub const COMMUNITY_KEEL_PER_USD: Amount = 10 * 1_000_000;
     Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, BorshSerialize, BorshDeserialize,
 )]
 pub struct RewardsState {
-    /// Most KEEL the block reward may ever mint (10% of the cap by default).
+    /// Most KEEL the block reward may ever mint (25% of the cap by default).
     pub validator_cap: Amount,
     pub validator_minted: Amount,
     /// Most KEEL the community reward may ever mint (25% of the cap less the
