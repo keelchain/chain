@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import type { Receipt } from '@keelchain/sdk';
@@ -225,6 +225,80 @@ export function ProposeCard() {
   );
 }
 
+/** KEEL decimals: bonds and balances are in orcas. */
+const KEEL = 6;
+
+/** What the connected account can vote with, and what it could bond. */
+function useStake() {
+  const w = useWallet();
+  const address = w.account?.address;
+  return useQuery({
+    queryKey: ['stake', address],
+    enabled: !!address && !!w.rpc,
+    refetchInterval: 10_000,
+    queryFn: async () => {
+      const a = (await w.rpc.account(address!)) as { balances?: { asset: string; account_type: string; balance: string }[] };
+      const of = (type: string) => BigInt(a.balances?.find((b) => b.asset === 'KEEL' && b.account_type === type)?.balance ?? '0');
+      return { bonded: of('stake_bond'), spendable: of('deposit') };
+    },
+  });
+}
+
+/** What is wrong with bonding `text` KEEL, or null. */
+export function bondProblem(text: string, bonded: bigint, spendable: bigint, min: bigint): string | null {
+  if (text.trim() === '') return null;
+  if (!/^\d+(\.\d+)?$/.test(text.trim())) return 'A number of KEEL, such as 50000.';
+  const value = toSmallest(text, KEEL);
+  if (value === null) return 'KEEL has 6 decimal places at most.';
+  if (value === 0n) return 'Must be above zero.';
+  if (value > spendable) return `You have ${fromSmallest(spendable, KEEL)} KEEL available.`;
+  if (bonded + value < min) return `A bond is at least ${fromSmallest(min, KEEL)} KEEL.`;
+  return null;
+}
+
+/**
+ * Voting weight is bonded KEEL, and the bond open to any holder is the
+ * arbitrator's. KEEL that is held, or locked for action capacity, does not
+ * vote; this is where a holder turns some of it into a vote.
+ */
+function BondToVote({ bonded, spendable }: { bonded: bigint; spendable: bigint }) {
+  const { run, busy, error, receipt } = useGovAction();
+  const params = useChainParams();
+  const live = params.data?.params as Record<string, unknown> | undefined;
+  const min = BigInt(String(live?.['min_arbitrator_bond'] ?? '0'));
+  const unbonding = live?.['unbonding_blocks'];
+  const [amount, setAmount] = useState('');
+  const problem = bondProblem(amount, bonded, spendable, min);
+  const value = toSmallest(amount, KEEL);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (problem || value === null) return;
+    void run({ Bond: { role: 'Arbitrator', amount: value, consensus_key: null } }, `Bond ${amount.trim()} KEEL to vote`);
+  };
+  return (
+    <form className="form" onSubmit={submit}>
+      <p className="text-2 small">
+        {bonded === 0n ? 'This account has no bonded KEEL, so it cannot vote yet. ' : ''}
+        KEEL you hold, or locked for action capacity, does not vote: only bonded KEEL does. Bond some here and it votes at once, on this and every open proposal.{' '}
+        {min > 0n ? `The first bond is at least ${fromSmallest(min, KEEL)} KEEL. ` : ''}
+        It is bonded as an arbitrator, the bond open to any holder: an offer may then name you to rule its disputes. Unbonding returns it after {unbonding !== undefined ? `${Number(unbonding).toLocaleString('en-US')} blocks` : 'the unbonding period'}.
+      </p>
+      <label className="field">
+        <span className="field-label">KEEL to bond</span>
+        <input className="input mono" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder={min > 0n ? fromSmallest(min, KEEL) : '50000'} aria-invalid={problem !== null} required />
+        {problem ? <span className="small down">{problem}</span> : <span className="small text-2">You have {fromSmallest(spendable, KEEL)} KEEL available.</span>}
+      </label>
+      <div className="row">
+        <button type="submit" className="btn primary" disabled={busy || problem !== null || amount.trim() === ''}>
+          {busy ? 'Waiting for the wallet…' : 'Bond to vote'}
+        </button>
+        {error && <span className="small down">{error}</span>}
+      </div>
+      <ReceiptLine r={receipt} />
+    </form>
+  );
+}
+
 const CHOICES: { choice: string; label: string; tone: 'good' | 'warn' | 'neutral' | 'bad' }[] = [
   { choice: 'Yes', label: 'Yes', tone: 'good' },
   { choice: 'No', label: 'No', tone: 'warn' },
@@ -234,9 +308,13 @@ const CHOICES: { choice: string; label: string; tone: 'good' | 'warn' | 'neutral
 
 export function ProposalActions({ p }: { p: Proposal }) {
   const { w, run, busy, error, receipt } = useGovAction();
+  const stake = useStake();
   const canVote = p.status === 'voting';
   const canExecute = p.status === 'passed';
   if (!canVote && !canExecute) return null;
+  const bonded = stake.data?.bonded;
+  // Known to have nothing bonded: the chain would refuse the vote.
+  const noWeight = canVote && bonded === 0n;
   return (
     <Card title={<h2>{canVote ? 'Vote' : 'Execute'}</h2>}>
       <p className="text-2 small">
@@ -248,10 +326,15 @@ export function ProposalActions({ p }: { p: Proposal }) {
         <ConnectPrompt what={canVote ? 'vote' : 'execute'} />
       ) : (
         <>
+          {canVote && bonded !== undefined && (
+            <p className="small">
+              Your voting weight: <strong>{fromSmallest(bonded, KEEL)} KEEL</strong> bonded.
+            </p>
+          )}
           <div className="row">
             {canVote &&
               CHOICES.map((c) => (
-                <button key={c.choice} type="button" className="btn" disabled={busy} onClick={() => void run({ Vote: { proposal_id: p.id, choice: c.choice } }, `Vote ${c.label} on proposal #${p.id}`)}>
+                <button key={c.choice} type="button" className="btn" disabled={busy || noWeight} onClick={() => void run({ Vote: { proposal_id: p.id, choice: c.choice } }, `Vote ${c.label} on proposal #${p.id}`)}>
                   {c.label}
                 </button>
               ))}
@@ -263,6 +346,12 @@ export function ProposalActions({ p }: { p: Proposal }) {
             {error && <span className="small down">{error}</span>}
           </div>
           <ReceiptLine r={receipt} />
+          {canVote && stake.data && (
+            <details className="bond-to-vote" open={noWeight}>
+              <summary>{noWeight ? 'Bond KEEL to vote' : 'Bond more KEEL'}</summary>
+              <BondToVote bonded={stake.data.bonded} spendable={stake.data.spendable} />
+            </details>
+          )}
         </>
       )}
     </Card>

@@ -5,6 +5,13 @@ Dates are UTC.
 
 ## Unreleased
 
+- Explorer: **bond KEEL to vote, from the proposal's page** (2026-11-29).
+  The Vote card shows the connected account's voting weight. An account
+  with nothing bonded is told why it cannot vote (held KEEL and KEEL
+  locked for capacity do not vote) and can bond from the same card, with
+  the amount checked against its balance and the minimum bond. The vote
+  buttons are off until it has weight, where before the chain refused
+  the vote.
 - Explorer: **the New proposal form picks assets and checks amounts**
   (2026-11-29). An asset is chosen from the registered assets, a module
   from the modules. A treasury payment is typed in whole units (`2.5`),

@@ -4,20 +4,24 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const signAndSubmit = vi.fn();
+let balances = [
+  { asset: 'KEEL', account_type: 'deposit', balance: '502000000000' },
+  { asset: 'KEEL', account_type: 'budget_lock', balance: '100000000000' },
+];
 let account: { address: string } | null = { address: 'aa'.repeat(32) };
 
 vi.mock('../wallet/WalletContext', () => ({
-  useWallet: () => ({ account, busy: false, error: null, connect: vi.fn(), signAndSubmit }),
+  useWallet: () => ({ account, busy: false, error: null, connect: vi.fn(), signAndSubmit, rpc: { account: () => Promise.resolve({ balances }) } }),
 }));
 vi.mock('../api/hooks', () => ({
   // The read API's shape: dotted keys under `params`.
-  useParams: () => ({ data: { params: { proposal_deposit: '1000000000', voting_period_blocks: '60', quorum_bps: '3340', threshold_bps: '5000', timelock_blocks: '10', 'budget.base': '0' }, history: [] } }),
+  useParams: () => ({ data: { params: { proposal_deposit: '1000000000', voting_period_blocks: '60', quorum_bps: '3340', threshold_bps: '5000', timelock_blocks: '10', 'budget.base': '0', min_arbitrator_bond: '50000000000', unbonding_blocks: '100000' }, history: [] } }),
   useAssets: () => ({ data: [{ asset: 'KEEL', decimals: 6 }, { asset: 'USDT', decimals: 6 }, { asset: 'BTC.BTC', decimals: 8 }] }),
   useTreasury: () => ({ data: { balances: { treasury: [{ asset: 'USDT', balance: '149000000' }, { asset: 'KEEL', balance: '9995000' }] } } }),
 }));
 vi.mock('../network/NetworkContext', () => ({ useHref: () => (p: string) => `/testnet${p}` }));
 
-import { ProposeCard } from './GovernanceActions';
+import { ProposalActions, ProposeCard, bondProblem } from './GovernanceActions';
 
 const TO = 'bb'.repeat(32);
 function mount() {
@@ -113,5 +117,61 @@ describe('new proposal card', () => {
     mount();
     expect(screen.getByRole('button', { name: /Connect Keel Wallet to propose/ })).toBeTruthy();
     expect(screen.queryByLabelText(/^Proposal/)).toBeNull();
+  });
+});
+
+describe('voting', () => {
+  const proposal = { id: 7, status: 'voting' } as never;
+  const card = () =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <ProposalActions p={proposal} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  beforeEach(() => {
+    signAndSubmit.mockReset();
+    signAndSubmit.mockResolvedValue({ ok: true, tx_id: 'cc'.repeat(32), error: null, events: [] });
+    account = { address: 'aa'.repeat(32) };
+    balances = [
+      { asset: 'KEEL', account_type: 'deposit', balance: '502000000000' },
+      { asset: 'KEEL', account_type: 'budget_lock', balance: '100000000000' },
+    ];
+  });
+
+  it('says a holder with nothing bonded cannot vote, and bonds from the same card', async () => {
+    card();
+    expect(await screen.findByText(/This account has no bonded KEEL, so it cannot vote yet/)).toBeTruthy();
+    expect(screen.getByText('0 KEEL')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Yes' }) as HTMLButtonElement).disabled).toBe(true);
+    const amount = screen.getByLabelText(/KEEL to bond/);
+    fireEvent.change(amount, { target: { value: '100' } });
+    expect(screen.getByText('A bond is at least 50000 KEEL.')).toBeTruthy();
+    fireEvent.change(amount, { target: { value: '600000' } });
+    expect(screen.getByText('You have 502000 KEEL available.')).toBeTruthy();
+    fireEvent.change(amount, { target: { value: '200000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Bond to vote' }));
+    await waitFor(() => expect(signAndSubmit).toHaveBeenCalledTimes(1));
+    expect(signAndSubmit.mock.calls[0]![0]).toEqual({ Bond: { role: 'Arbitrator', amount: 200_000_000_000n, consensus_key: null } });
+  });
+
+  it('lets an account with a bond vote', async () => {
+    balances = [...balances, { asset: 'KEEL', account_type: 'stake_bond', balance: '200000000000' }];
+    card();
+    expect(await screen.findByText('200000 KEEL')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Yes' }));
+    await waitFor(() => expect(signAndSubmit).toHaveBeenCalledTimes(1));
+    expect(signAndSubmit.mock.calls[0]![0]).toEqual({ Vote: { proposal_id: 7, choice: 'Yes' } });
+  });
+
+  it('checks a bond amount', () => {
+    const K = 1_000_000n;
+    expect(bondProblem('', 0n, 10n * K, 5n * K)).toBeNull();
+    expect(bondProblem('abc', 0n, 10n * K, 5n * K)).not.toBeNull();
+    expect(bondProblem('0', 0n, 10n * K, 5n * K)).toBe('Must be above zero.');
+    expect(bondProblem('5', 0n, 10n * K, 5n * K)).toBeNull();
+    // Adding to an existing bond has no minimum of its own.
+    expect(bondProblem('1', 5n * K, 10n * K, 5n * K)).toBeNull();
   });
 });

@@ -1042,3 +1042,14 @@ select.input:invalid {
 .input[aria-invalid='true'] {
   border-color: var(--bad);
 }
+
+.bond-to-vote {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.bond-to-vote > summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin-bottom: 8px;
+}

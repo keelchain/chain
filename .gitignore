@@ -9,3 +9,6 @@ apps/*/dist/
 .dev-run/
 *.log
 apps/wallet-extension/dist-store/
+
+# My own operating notes (key inventory, mainnet preparation): never in the repository
+/private/
