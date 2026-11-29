@@ -448,7 +448,10 @@ table.tbl {
 
 .kv {
   display: grid;
-  grid-template-columns: 200px 1fr;
+  /* The label column grows to its longest label (a parameter key such as
+     clients.service_dedicated_keel_per_period is wider than 200px) but never
+     past 60% of the card; the value keeps the rest. */
+  grid-template-columns: minmax(200px, fit-content(60%)) minmax(0, 1fr);
   gap: 0;
   margin: 0;
 }
@@ -457,6 +460,10 @@ table.tbl {
   color: var(--text-2);
   border-bottom: 1px solid var(--border);
   font-size: 13px;
+  /* A label that still does not fit wraps inside its own cell instead of
+     running over the value. */
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .kv > dd {
   padding: 9px 16px;

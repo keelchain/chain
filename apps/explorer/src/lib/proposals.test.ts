@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import { PROPOSAL_FORMS, buildKind, formFor } from './proposals';
+
+const A = 'ab'.repeat(32);
+const B = 'cd'.repeat(32);
+
+describe('proposal forms', () => {
+  it('builds a treasury spend with a bigint amount', () => {
+    expect(buildKind('TreasurySpend', { to: A.toUpperCase(), asset: ' USDT ', amount: '1000000' })).toEqual({
+      ok: true,
+      kind: { TreasurySpend: { to: A, asset: 'USDT', amount: 1_000_000n } },
+    });
+    expect(formFor('TreasurySpend').title({ amount: '5', asset: 'KEEL' })).toBe('Pay 5 KEEL from the treasury');
+  });
+
+  it('refuses a bad recipient, a zero or fractional amount and a missing asset', () => {
+    expect(buildKind('TreasurySpend', { to: 'abc', asset: 'USDT', amount: '1' })).toMatchObject({ ok: false, error: expect.stringContaining('Recipient') });
+    expect(buildKind('TreasurySpend', { to: A, asset: 'USDT', amount: '0' })).toMatchObject({ ok: false });
+    expect(buildKind('TreasurySpend', { to: A, asset: 'USDT', amount: '1.5' })).toMatchObject({ ok: false });
+    expect(buildKind('TreasurySpend', { to: A, asset: '', amount: '1' })).toMatchObject({ ok: false, error: expect.stringContaining('Asset') });
+  });
+
+  it('builds a parameter change as the old form did', () => {
+    expect(buildKind('ParamChange', { key: 'quorum_bps', value: '4000' })).toEqual({ ok: true, kind: { ParamChange: { key: 'quorum_bps', value: 4000n } } });
+  });
+
+  it('reads member sets one per line and checks the observer threshold', () => {
+    expect(buildKind('SetAttesters', { members: `${A}\n${B}\n` })).toEqual({ ok: true, kind: { SetAttesters: { members: [A, B] } } });
+    expect(buildKind('SetAttesters', { members: `${A}, ${A}` })).toMatchObject({ ok: false, error: expect.stringContaining('twice') });
+    expect(buildKind('SetArbitrators', { members: 'nope' })).toMatchObject({ ok: false });
+    expect(buildKind('SetObservers', { members: `${A} ${B}`, threshold: '2' })).toEqual({ ok: true, kind: { SetObservers: { members: [A, B], threshold: 2 } } });
+    expect(buildKind('SetObservers', { members: A, threshold: '2' })).toMatchObject({ ok: false, error: expect.stringContaining('Threshold') });
+    expect(buildKind('SetObservers', { members: A, threshold: '0' })).toMatchObject({ ok: false });
+  });
+
+  it('builds the remaining field forms', () => {
+    expect(buildKind('BanArbitrator', { member: A })).toEqual({ ok: true, kind: { BanArbitrator: { member: A } } });
+    expect(buildKind('RegisterAsset', { asset: 'ETH.USDC', decimals: '6' })).toEqual({ ok: true, kind: { RegisterAsset: { asset: 'ETH.USDC', decimals: 6 } } });
+    expect(buildKind('RegisterAsset', { asset: 'X', decimals: '31' })).toMatchObject({ ok: false });
+    expect(buildKind('SetTokenContract', { asset: 'ETH.USDT', contract: '0xDAC17F958D2ee523a2206206994597C13D831ec7' })).toEqual({
+      ok: true,
+      kind: { SetTokenContract: { asset: 'ETH.USDT', contract: 'dac17f958d2ee523a2206206994597c13d831ec7' } },
+    });
+    expect(buildKind('SetStableBasket', { asset: 'TRON.USDT', cap: '5', enabled: 'true' })).toEqual({ ok: true, kind: { SetStableBasket: { asset: 'TRON.USDT', cap: 5n, enabled: true } } });
+    expect(buildKind('SetStableBasket', { asset: 'TRON.USDT', cap: '5' })).toMatchObject({ ok: true, kind: { SetStableBasket: { enabled: false } } });
+    expect(buildKind('DelistPair', { symbol: 'BTC-USDT' })).toEqual({ ok: true, kind: { DelistPair: { symbol: 'BTC-USDT' } } });
+    expect(buildKind('PauseModule', { module: 'markets', until_height: '900' })).toEqual({ ok: true, kind: { PauseModule: { module: 'markets', until_height: 900n } } });
+    expect(buildKind('PauseModule', { module: 'everything', until_height: '900' })).toMatchObject({ ok: false });
+    expect(buildKind('SoftwareUpgrade', { version: '0.3.0', height: '5000' })).toEqual({ ok: true, kind: { SoftwareUpgrade: { version: '0.3.0', height: 5000n } } });
+  });
+
+  it('passes any kind through as JSON and refuses what is not one kind', () => {
+    expect(buildKind('Json', { json: '{"DelistPair":{"symbol":"BTC-USDT"}}' })).toEqual({ ok: true, kind: { DelistPair: { symbol: 'BTC-USDT' } } });
+    for (const bad of ['', 'not json', '[]', '{}', '{"A":1,"B":2}']) expect(buildKind('Json', { json: bad })).toMatchObject({ ok: false });
+  });
+
+  it('gives every form a label, a summary and a title', () => {
+    expect(new Set(PROPOSAL_FORMS.map((f) => f.kind)).size).toBe(PROPOSAL_FORMS.length);
+    for (const f of PROPOSAL_FORMS) {
+      expect(f.label.length).toBeGreaterThan(3);
+      expect(f.summary.length).toBeGreaterThan(10);
+      expect(typeof f.title(Object.fromEntries(f.fields.map((x) => [x.name, '1'])))).toBe('string');
+    }
+  });
+});

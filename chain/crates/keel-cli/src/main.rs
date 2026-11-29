@@ -101,6 +101,7 @@ enum ActionCmd {
     DepositAddress {
         chain: String,
     },
+    /// Send an asset from your spendable balance to another account. `--memo` is a note for people, not for matching.
     Transfer {
         to: String,
         asset: String,
@@ -114,6 +115,7 @@ enum ActionCmd {
     Offer(OfferCmd),
     #[command(subcommand)]
     Trade(TradeCmd),
+    /// Withdraw from your spendable balance to an address on the asset's own network, through the network vault.
     Withdraw {
         asset: String,
         to: String,
@@ -130,6 +132,7 @@ enum ActionCmd {
     /// this account, with a nonce of its own.
     #[command(subcommand)]
     Session(SessionCmd),
+    /// Quote both sides of a pair for the house market maker (the account governance named as house operator).
     HouseQuote {
         pair: String,
         #[arg(long)]
@@ -139,6 +142,7 @@ enum ActionCmd {
         #[arg(long)]
         valid_until: u64,
     },
+    /// Buy extra action capacity for today with KEEL.
     BuyBudget {
         actions: u64,
     },
@@ -229,6 +233,7 @@ enum LightningCmd {
 
 #[derive(Subcommand, Debug, Clone)]
 enum OrderCmd {
+    /// Place a limit or market order on a pair of the order book.
     Place {
         pair: String,
         side: String,
@@ -243,6 +248,7 @@ enum OrderCmd {
         #[arg(long)]
         client_id: Option<u64>,
     },
+    /// Cancel one of your open orders.
     Cancel {
         order_id: u64,
     },
@@ -254,15 +260,18 @@ enum OfferCmd {
     Create {
         spec: String,
     },
+    /// Replace the terms of one of your offers.
     Update {
         offer_id: u64,
         spec: String,
     },
+    /// Pause or resume one of your offers.
     Pause {
         offer_id: u64,
         #[arg(long)]
         resume: bool,
     },
+    /// Close one of your offers; its KEEL deposit comes back.
     Close {
         offer_id: u64,
     },
@@ -270,6 +279,7 @@ enum OfferCmd {
 
 #[derive(Subcommand, Debug, Clone)]
 enum TradeCmd {
+    /// Take an offer: the seller's coins move into escrow and the payment window starts.
     Start {
         offer_id: u64,
         amount: Amount,
@@ -277,17 +287,21 @@ enum TradeCmd {
         #[arg(long)]
         instructions_hash: Option<String>,
     },
+    /// Buyer: say the fiat payment was sent.
     Paid {
         trade_id: u64,
         #[arg(long)]
         proof_hash: Option<String>,
     },
+    /// Seller: release the escrow to the buyer.
     Release {
         trade_id: u64,
     },
+    /// Cancel a trade: the buyer before paying, or anyone once the payment window has passed unpaid.
     Cancel {
         trade_id: u64,
     },
+    /// Open a dispute on a paid trade, for its arbitrator to rule on.
     Dispute {
         trade_id: u64,
         evidence_hash: String,
@@ -296,24 +310,29 @@ enum TradeCmd {
 
 #[derive(Subcommand, Debug, Clone)]
 enum StakeCmd {
+    /// Lock KEEL as the bond of a role: validator, observer or arbitrator.
     Bond {
         role: String,
         amount: Amount,
         #[arg(long)]
         consensus_key: Option<String>,
     },
+    /// Start returning a bond; it arrives after the unbonding period.
     Unbond {
         role: String,
         amount: Amount,
     },
+    /// Delegate KEEL to a validator: it adds to that validator's power and voting weight, and earns you a share of its rewards.
     Delegate {
         validator: String,
         amount: Amount,
     },
+    /// Withdraw a delegation; it arrives after the unbonding period.
     Undelegate {
         validator: String,
         amount: Amount,
     },
+    /// Claim the staking rewards you have accrued.
     Claim,
 }
 
@@ -447,10 +466,12 @@ enum GovCmd {
         #[arg(long, default_value = "")]
         description: String,
     },
+    /// Vote on an open proposal with your bonded KEEL: Yes, No, Abstain or Veto. A later vote replaces an earlier one.
     Vote {
         proposal_id: u64,
         choice: String,
     },
+    /// Execute a proposal that passed, once its timelock is over. Anyone may.
     Execute {
         proposal_id: u64,
     },

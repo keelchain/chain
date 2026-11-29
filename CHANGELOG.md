@@ -5,6 +5,21 @@ Dates are UTC.
 
 ## Unreleased
 
+- Explorer: **every kind of proposal from the Governance page**
+  (2026-11-29). The form that proposed a parameter change is now "New
+  proposal": a treasury spend, the attester, arbitrator and observer
+  sets, an arbitrator ban, an asset, a token contract, the stable basket,
+  delisting, a module pause and a software upgrade have their own
+  fields, and "Other (JSON)" takes any other kind. It states the deposit,
+  voting period, quorum and threshold in force, and checks what was typed
+  before the wallet is asked to sign. Voting and executing are unchanged.
+- Docs: **command line reference** (`docs/cli.md`, keelchain.com/docs/cli).
+  Every command of the five programs with an example and its options,
+  generated from their own `--help` by `infra/dev/cli-reference.py`
+  (`--check` fails when the page is stale). The 21 `keel` commands that
+  had no description now have one.
+- Explorer fix: a long parameter name no longer runs over its value on
+  the parameters page.
 - Docs: **supported networks** (2026-11-27). A new page, `networks.md`,
   describes Bitcoin, Ethereum, BNB Smart Chain, Tron and Solana as the
   chain holds them: external network per Keel network, address format and

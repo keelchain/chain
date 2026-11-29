@@ -268,6 +268,32 @@ basket entry and its cap; pause a module until a height; bind a token
 contract to an asset; set the Bitcoin or Ethereum light-client checkpoint;
 ban an arbitrator; or carry text only.
 
+### Making one: a treasury payment, step by step
+
+Every kind goes the same way: propose, vote, execute. On the explorer's
+Governance page, "New proposal" has a form for each kind and the page of a
+proposal has the Vote and Execute buttons, each signed in Keel Wallet. From
+the command line (`cli.md`), to pay 1 USDT from the treasury:
+
+```
+keel send --secret $KEEL_SECRET gov propose "Pay the audit" \
+  '{"TreasurySpend":{"to":"<address>","asset":"USDT","amount":1000000}}'
+keel send --secret $KEEL_SECRET gov vote <proposal id> Yes
+keel send --secret $KEEL_SECRET gov execute <proposal id>
+```
+
+- **Propose** locks `proposal_deposit` from the proposer, who needs no
+  bond. The receipt names the proposal id.
+- **Vote** within `voting_period_blocks`. Only bonded KEEL votes (a bond,
+  or delegations a validator received); KEEL that is merely held, or locked
+  for action capacity, carries no weight. It passes when the turnout meets
+  `quorum_bps` of all bonded KEEL and Yes is more than `threshold_bps` of
+  Yes plus No.
+- **Execute** after `timelock_blocks`; anyone may send it. A treasury
+  payment lands in the recipient's spendable balance. Execution is tried
+  once: if it fails (the treasury does not hold the amount, say) that is
+  recorded and the proposal is not retried, so propose again.
+
 ## What governance cannot change
 
 Fixed by the protocol (a change is a software upgrade; before mainnet the

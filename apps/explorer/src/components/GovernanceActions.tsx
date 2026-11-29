@@ -4,13 +4,14 @@ import { Link } from 'react-router-dom';
 import type { Receipt } from '@keelchain/sdk';
 import { useParams as useChainParams } from '../api/hooks';
 import type { Proposal } from '../api/types';
+import { PROPOSAL_FORMS, buildKind, formFor, type Values } from '../lib/proposals';
 import { useHref } from '../network/NetworkContext';
 import { useWallet } from '../wallet/WalletContext';
 import { Badge, Card } from './ui';
 
-/** Governance is the only way a parameter changes: there is no admin key.
- *  These controls put a ParamChange proposal on chain, vote on an open one
- *  and execute a passed one, each signed in Keel Wallet. */
+/** Governance is the only way anything on the chain is administered: there
+ *  is no admin key. These controls put a proposal of any kind on chain, vote
+ *  on an open one and execute a passed one, each signed in Keel Wallet. */
 function useGovAction() {
   const w = useWallet();
   const qc = useQueryClient();
@@ -73,47 +74,112 @@ function paramKeys(params: unknown): string[] {
   return out.sort();
 }
 
-export function ProposeParamCard() {
+/** What a proposal must clear, from the live parameters. */
+function RulesLine({ params }: { params: unknown }) {
+  const p = (params ?? {}) as Record<string, unknown>;
+  const n = (k: string) => (p[k] === undefined ? null : Number(p[k]));
+  const deposit = n('proposal_deposit');
+  const period = n('voting_period_blocks');
+  const quorum = n('quorum_bps');
+  const threshold = n('threshold_bps');
+  const timelock = n('timelock_blocks');
+  if (deposit === null || period === null || quorum === null || threshold === null) return null;
+  return (
+    <p className="text-2 small">
+      Now in force: a deposit of {(deposit / 1_000_000).toLocaleString('en-US')} KEEL, {period} blocks of voting, {(quorum / 100).toFixed(1)}% of bonded KEEL must vote, and more than {(threshold / 100).toFixed(0)}% of Yes and No must be Yes
+      {timelock !== null ? `; ${timelock} blocks after it passes, anyone can execute it.` : '.'}
+    </p>
+  );
+}
+
+/** A new proposal of any kind (lib/proposals.ts), signed in Keel Wallet. */
+export function ProposeCard() {
   const { w, run, busy, error, receipt } = useGovAction();
   const params = useChainParams();
-  const [key, setKey] = useState('');
-  const [value, setValue] = useState('');
+  const [kind, setKind] = useState(PROPOSAL_FORMS[0]!.kind);
+  const [values, setValues] = useState<Values>({});
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [invalid, setInvalid] = useState<string | null>(null);
+  const form = formFor(kind);
   const keys = paramKeys(params.data);
+  const paramsHref = useHref()('/governance/params');
+  const set = (name: string, value: string) => {
+    setValues((v) => ({ ...v, [name]: value }));
+    setInvalid(null);
+  };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!/^\d+$/.test(value.trim())) return;
-    void run(
-      { Propose: { title: title.trim() || `Set ${key.trim()}`, description: description.trim(), kind: { ParamChange: { key: key.trim(), value: BigInt(value.trim()) } } } },
-      `Propose: set ${key.trim()} to ${value.trim()}`,
-    );
+    const built = buildKind(kind, values);
+    if (!built.ok) {
+      setInvalid(built.error);
+      return;
+    }
+    const name = title.trim() || form.title(values);
+    void run({ Propose: { title: name, description: description.trim(), kind: built.kind } }, `Propose: ${name}`);
   };
   return (
-    <Card title={<h2>Propose a parameter change</h2>}>
+    <Card title={<h2>New proposal</h2>}>
       <p className="text-2 small">
-        There is no administrative key: every parameter moves by vote. A proposal locks the proposal deposit in KEEL (returned unless vetoed), is voted on by bonded KEEL for the voting period, and anyone can execute it after the timelock. Values are in the parameter's smallest units; the <Link to={useHref()('/governance/params')}>parameters page</Link> shows current values and keelchain.com/docs/governance explains each key.
+        There is no administrative key: parameters, the treasury, the sets of attesters, arbitrators and observers, listings and upgrades all move by vote. A proposal locks the proposal deposit in KEEL (returned unless vetoed), is voted on by bonded KEEL for the voting period, and anyone can execute it after the timelock. The <Link to={paramsHref}>parameters page</Link> shows current values and keelchain.com/docs/governance explains each key.
       </p>
+      <RulesLine params={params.data} />
       {!w.account ? (
         <ConnectPrompt what="propose" />
       ) : (
         <form className="form" onSubmit={submit}>
           <label className="field">
-            <span className="field-label">Parameter</span>
-            <input className="input mono" list="param-keys" value={key} onChange={(e) => setKey(e.target.value)} placeholder="budget.base" required />
-            <datalist id="param-keys">
-              {keys.map((k) => (
-                <option key={k} value={k} />
+            <span className="field-label">Proposal</span>
+            <select
+              className="input"
+              value={kind}
+              onChange={(e) => {
+                setKind(e.target.value);
+                setValues({});
+                setInvalid(null);
+              }}
+            >
+              {PROPOSAL_FORMS.map((f) => (
+                <option key={f.kind} value={f.kind}>
+                  {f.label}
+                </option>
               ))}
-            </datalist>
+            </select>
+            <span className="small text-2">{form.summary}</span>
           </label>
-          <label className="field">
-            <span className="field-label">New value</span>
-            <input className="input" value={value} onChange={(e) => setValue(e.target.value)} inputMode="numeric" pattern="[0-9]+" required />
-          </label>
+          {form.fields.map((f) => (
+            <label className="field" key={`${kind}.${f.name}`}>
+              <span className="field-label">{f.label}</span>
+              {f.type === 'bool' ? (
+                <select className="input" value={values[f.name] ?? 'false'} onChange={(e) => set(f.name, e.target.value)}>
+                  <option value="true">Yes</option>
+                  <option value="false">No</option>
+                </select>
+              ) : f.type === 'addresses' || f.type === 'json' ? (
+                <textarea className="input mono" rows={f.type === 'json' ? 6 : 4} value={values[f.name] ?? ''} onChange={(e) => set(f.name, e.target.value)} placeholder={f.placeholder} spellCheck={false} required />
+              ) : (
+                <input
+                  className={`input${f.type === 'text' ? '' : ' mono'}`}
+                  value={values[f.name] ?? ''}
+                  onChange={(e) => set(f.name, e.target.value)}
+                  placeholder={f.placeholder}
+                  inputMode={f.type === 'amount' || f.type === 'int' ? 'numeric' : undefined}
+                  list={kind === 'ParamChange' && f.name === 'key' ? 'param-keys' : undefined}
+                  spellCheck={false}
+                  required
+                />
+              )}
+              {f.hint && <span className="small text-2">{f.hint}</span>}
+            </label>
+          ))}
+          <datalist id="param-keys">
+            {keys.map((k) => (
+              <option key={k} value={k} />
+            ))}
+          </datalist>
           <label className="field">
             <span className="field-label">Title</span>
-            <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={key ? `Set ${key}` : 'Why this change'} />
+            <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Left blank, a title is written from the fields" />
           </label>
           <label className="field">
             <span className="field-label">Description</span>
@@ -123,7 +189,7 @@ export function ProposeParamCard() {
             <button type="submit" className="btn primary" disabled={busy}>
               {busy ? 'Waiting for the wallet…' : 'Propose'}
             </button>
-            {error && <span className="small down">{error}</span>}
+            {(invalid ?? error) && <span className="small down">{invalid ?? error}</span>}
           </div>
           <ReceiptLine r={receipt} />
         </form>

@@ -16,6 +16,7 @@ mkdir -p "$OUT"
 # slug | source | title | one-line description (for the index)
 PAGES=(
   "install|docs/install.md|Install the command-line tools|Download keel, keel-node and the other programs for Linux, macOS and Windows, verify them, or build from source."
+  "cli|docs/cli.md|Command line reference|Every command of keel, keel-node, keel-observer, keel-indexer and keel-tss, each with an example and its options, generated from the programs themselves."
   "exchange|docs/exchange.md|Run an exchange on Keel: getting started|The steps from a wallet to a running client: Keel Harbor, registration, the lock, the plan, fees, users, integration, and what it costs."
   "models|docs/models.md|Two ways to run an exchange on Keel|Custodial clients with their own wallets, P2P clients on Keel Wallet, and a person with a wallet and no client: where funds sit, who signs, what it costs."
   "public-data|docs/public-data.md|What is posted on Keel|Every piece of data each path puts on the public chain, field by field: custodial exchange, non-custodial exchange, a person with a wallet, and what is never posted."
