@@ -1,4 +1,4 @@
-# Keelchain — Whitepaper (draft v0.2, 2026-11-03)
+# Keelchain: whitepaper
 
 ## Abstract
 

@@ -5,6 +5,13 @@ Dates are UTC.
 
 ## Unreleased
 
+- Docs: **written to stay true at mainnet** (2026-11-29). The published
+  pages no longer carry decision dates or "it used to be" history; that
+  is what this file is for. A new page, `endpoints.md`, lists each
+  network's node RPC, read API, WebSocket, chain id, explorer, Harbor and
+  faucet, and the examples elsewhere use its names (`$KEEL_RPC`,
+  `$KEEL_CHAIN_ID`) instead of the testnet's addresses, so they need no
+  edit when mainnet launches: the page gains a column of values.
 - Chain: **floors under the voting period and the timelock**
   (2026-11-29). A `ParamChange` may not set `voting_period_blocks` below
   17,280 (a day at five-second blocks) or `timelock_blocks` below 2,880

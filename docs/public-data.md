@@ -260,6 +260,6 @@ A custodial exchange also posts its vault:
 | The deposit addresses of a vault, with owners | `GET /rpc/v1/custody/{address}/{chain}/addresses`, `GET /rpc/v1/vaults/{chain}/addresses` |
 | One action, in full | `GET /api/v1/txs/{id}` |
 
-The same data is on the explorer, at
-[testnet.keelchain.com](https://testnet.keelchain.com/). The fields of
+The same data is on each network's explorer; `endpoints.md` has the
+addresses, and `/rpc` and `/api` above are under them. The fields of
 each answer are in `explorer-api.md` and the node's API page.

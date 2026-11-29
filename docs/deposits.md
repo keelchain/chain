@@ -78,15 +78,15 @@ then on.
 **CLI.**
 
 ```bash
-keel --rpc https://testnet.keelchain.com/rpc --chain-id 3 send --secret <secret> deposit-address BTC
-keel --rpc https://testnet.keelchain.com/rpc --chain-id 3 deposit-address BTC <your address>
+keel --rpc $KEEL_RPC --chain-id $KEEL_CHAIN_ID send --secret <secret> deposit-address BTC
+keel --rpc $KEEL_RPC --chain-id $KEEL_CHAIN_ID deposit-address BTC <your address>
 ```
 
 **SDK.**
 
 ```ts
-const rpc = new RpcClient("https://testnet.keelchain.com/rpc");
-const { index, address } = await rpc.requestDepositAddress(key, "BTC", 3);
+const rpc = new RpcClient(KEEL_RPC); // the network's node RPC: endpoints.md
+const { index, address } = await rpc.requestDepositAddress(key, "BTC", KEEL_CHAIN_ID);
 ```
 
 Under the hood: the account signs `RequestDepositAddress { chain }`; the chain

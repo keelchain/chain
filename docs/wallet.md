@@ -1,4 +1,4 @@
-# Keel Wallet: non-custodial keys (decided 2026-09-09)
+# Keel Wallet: non-custodial keys
 
 My requirement: no user private key on any server, ever. The user
 holds the key in a browser extension (later a mobile app); the marketplace
@@ -304,9 +304,9 @@ changes.
 Attester (KYC tiers), governance proposals and votes with its bonded KEEL,
 treasury (awards, referral payouts), house maker quotes, the trade-expiry
 sweep, session keys it is authorized to hold. These stay in the
-marketplace's KMS/env as today; there is no parameter admin key any more.
+marketplace's KMS/env; there is no parameter admin key.
 
-## 7. Status (2026-09-09)
+## 7. Status
 
 Implemented and verified on the local testnet:
 

@@ -1,8 +1,7 @@
 # How the Keelchain works
 
-*Technical paper, 2026-09-10. Describes the system as implemented in the
-`blockchain` worktree on that date. Where something is designed but not
-yet built, it says so.*
+*Technical paper. Describes the system as implemented in this repository.
+Where something is designed but not yet built, it says so.*
 
 ## Contents
 
@@ -209,10 +208,10 @@ visible at every block (`GET /v1/stable`). Each network's entry in that
 basket has a cap and an enable flag (`SetStableBasket`), so no single
 network can be more than its share of the reserve. USDC is not USDT and is
 not in the basket: it stays `SOL.USDC`, with its own book quoted in USDT.
-There was a house ticker before 2026-11-15; it was retired because traders
-know USDT and should not have to learn a new dollar.
+The chain's dollar is called USDT, not a ticker of its own, because
+traders know USDT and should not have to learn a new dollar.
 
-**Conversion is automatic (2026-11-15).** A USDT deposit on any network is
+**Conversion is automatic.** A USDT deposit on any network is
 converted into the unified `USDT` as it is credited (`stable.auto_convert`,
 on by default); the user never holds `TRON.USDT` or `BSC.USDT`. A
 withdrawal is one action, `WithdrawStable { via, to, amount }`: it redeems
@@ -266,12 +265,10 @@ Bitcoin or Ethereum light-client checkpoint; or a text proposal.
 
 ### 4.2 No parameter admin
 
-There was one administrative key: `param_admin`, able to sign a
-`SetParam` action and move any parameter in one transaction, with the
-marketplace's backoffice as its interface. It was removed on 2026-11-15,
-action and proposal kind included: the protocol has no such thing. Every
+There is no administrative key: no account can sign an action that moves
+a parameter by itself, and the protocol has no such action. Every
 parameter, the scalar `Params`, the `budget.*` keys, the module-owned keys
-and the limits that used to be constants, changes only by a `ParamChange`
+and the limits, changes only by a `ParamChange`
 proposal: deposit, vote, timelock, execute (`docs/governance.md` lists them
 all with defaults and bounds). The devnet makes the round trip quick (a
 1,000 KEEL deposit, a 20-block
@@ -400,7 +397,7 @@ for a non-custodial user without a wallet popup per click.
 ## 7. Quota per address: budgets instead of gas
 
 An address acts on **capacity**, and capacity comes from **locking KEEL**
-(the Tron energy model, decided 2026-09-08): each whole KEEL locked with
+(the Tron energy model): each whole KEEL locked with
 `LockBudget` grants `budget.per_locked_keel_per_day` (100) actions per day.
 The first day's worth is in the pool when the lock lands, and the pool
 refills linearly over 24 hours. `UnlockBudget` returns the KEEL in full
@@ -408,12 +405,12 @@ after `budget.unlock_delay_secs` (3 days). Nothing is paid: there is no
 gas and no fee per action. Each action, successful or not, spends one
 unit; observers' attestations spend none.
 
-**There is no free budget (2026-11-21).** `budget.base`, the free actions
-an address starts with, is 0 on every network. It used to be 500, guarded
-by the activation floor below, and the guard did not hold: the floor makes
+**There is no free budget.** `budget.base`, the free actions
+an address starts with, is 0 on every network. A free grant cannot be
+protected by the activation floor below: the floor makes
 a key *hold* 0.1 KEEL, not spend it, so one coin walked from key to key
-collected the grant at every stop, each key using its last free action to
-pass the coin on. A hundred KEEL moved that way bought tens of thousands
+would collect the grant at every stop, each key using its last free action to
+pass the coin on. A hundred KEEL moved that way would buy tens of thousands
 of actions a block; the same hundred KEEL locked buys ten thousand a day.
 A lock cannot be walked: the KEEL behind the capacity stays put for the
 unlock delay.
@@ -457,7 +454,7 @@ Other per-address caps: at most 500 open orders (currently counted across
 pairs, see section 17) and a P2P offer allowance that starts at 2 live
 offers and grows by 2 for every 10 completed trades.
 
-**A key must hold KEEL before it can act (2026-11-15).** The chain refuses
+**A key must hold KEEL before it can act.** The chain refuses
 every budget-spending action from an address holding less than
 `budget.activation_keel` (0.1 KEEL by default; spendable, locked,
 unlocking and bonded KEEL and the offer and proposal deposits all count)
@@ -505,7 +502,7 @@ user where the client allows it.
 </div>
 <div class="tab" data-mode="noncustodial">
 
-**Non-custodial (target state, decided 2026-09-09).** The user's
+**Non-custodial.** The user's
 key lives in the KEEL browser extension (`apps/wallet-extension`): a BIP39
 24-word seed, keys derived as `secret_0 = seed[0..32]` and
 `secret_i = sha256(seed ‖ u32_le(i))`, encrypted at rest with PBKDF2
@@ -716,7 +713,7 @@ liability, and so does anything in `liquidity_unlocking`; the protocol's
 own share of the pool does not. Lightning pools
 (next section) are counted inside the same invariant.
 
-### 9.5 Bitcoin Lightning (added 2026-09-10)
+### 9.5 Bitcoin Lightning
 
 Lightning needs a hot node with channels, which a chain cannot run, so each
 observer may run an LND node and register it. The chain keeps a **pool**
@@ -741,7 +738,7 @@ about 8 seconds, a payout settled in 4 seconds.
 ## 10. Adding support for a new network
 
 Today the set of external chains is a closed enum in the code: Bitcoin,
-Ethereum, Tron, BNB Smart Chain, Solana (added 2026-11-11 with its own
+Ethereum, Tron, BNB Smart Chain, Solana (which has its own
 signing family). Adding one is a
 **software change** (chain adapter in `keel-chains`, a light client if the
 chain has one, observer support for watching and broadcasting), shipped
@@ -788,7 +785,7 @@ house inventory and expires after at most 60 blocks. This is how the
 platform provides a price from block one without a market-making bot
 having to post real orders.
 
-**Reference price (2026-11-15).** Traders see and trade at the last fill,
+**Reference price.** Traders see and trade at the last fill,
 but nothing on the chain settles against it. Wherever a module needs a
 dollar value (the small-trade surcharge, the withdrawal flat fee, the budget
 earned per dollar filled, the liquidity pool's mark, the epoch buyback) it
@@ -1145,5 +1142,6 @@ to its operator keys.
 
 Everything above is in `docs/` alongside the plan, the tokenomics,
 the wallet contract, the Lightning design and the testnet manual, and the
-numbers quoted are the defaults in `chain/crates/keel-vm/src/params.rs` on
-2026-09-10.
+numbers quoted are the defaults in `chain/crates/keel-vm/src/params.rs`;
+`governance.md` lists them, and a running network's own values are at
+`GET /rpc/v1/params`.

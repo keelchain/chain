@@ -116,7 +116,7 @@ asks the wallet to sign it; the wallet shows the decoded action and the
 user approves:
 
 ```ts
-const rpc = new RpcClient("https://testnet.keelchain.com/rpc");
+const rpc = new RpcClient(KEEL_RPC); // the network's node RPC: endpoints.md
 const acct = await rpc.account(account.address);
 const { signed, tx_id } = await provider.signAction({
   envelope: { signer: account.address, nonce: acct.nonce, chain_id: account.chainId,

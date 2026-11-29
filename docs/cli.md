@@ -13,8 +13,8 @@ Three things hold everywhere:
 - **`keel send` signs an action and submits it.** It takes the signer's
   key as `--secret` (64 hex), the node as `--rpc` and the chain as
   `--chain-id`; with `--wait <seconds>` it prints the receipt instead of
-  the transaction id. On the testnet: `--rpc https://testnet.keelchain.com/rpc
-  --chain-id 3`. The examples below leave `--rpc` and `--chain-id` out.
+  the transaction id. `endpoints.md` has each network's values: `--rpc
+  $KEEL_RPC --chain-id $KEEL_CHAIN_ID`. The examples below leave both out.
 - **The secret is an argument**, so it is visible in the machine's process
   list while the command runs. Keep it in a variable (`$KEEL_SECRET`), not
   in a script, and run it only on a machine you trust.

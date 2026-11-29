@@ -1,6 +1,6 @@
 # The public testnet
 
-Live since 2026-09-24 at keelchain.com, deployed only by GitHub Actions
+Live at keelchain.com, deployed only by GitHub Actions
 (`infra/testnet/README.md`).
 
 | Piece | Where |
@@ -143,6 +143,16 @@ upgrades go through a `SoftwareUpgrade` proposal: a node stops at an
 activation height it was not voted in for, so the matching release is
 deployed first. `infra/testnet/README.md` has the details; `CHANGELOG.md`
 announces resets and upgrades.
+
+## KEEL supply on the testnet
+
+The testnet's genesis has been built without the KEEL allocation
+(`allocation.md`), so nothing was issued to the treasury, the team or the
+liquidity pool: the treasury holds only what fees have brought it, and
+total supply is the funded keys plus what has been minted since. Setting
+the `KEEL_ALLOCATION` variable to `default` and resetting builds the next
+testnet with the full allocation. `GET /rpc/v1/supply` and
+`GET /rpc/v1/treasury` show which one is running.
 
 ## Resetting
 

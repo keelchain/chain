@@ -112,27 +112,28 @@ effect.
 
 ```
 keel --version
-keel --rpc https://testnet.keelchain.com/rpc status
+keel --rpc $KEEL_RPC status
 ```
 
-The second line asks the public testnet for its height and validators, and
-needs no key. Every command takes `--help`.
+The second line asks a network for its height and validators, and
+needs no key. `$KEEL_RPC` and `$KEEL_CHAIN_ID` are the network's node
+address and chain id: `endpoints.md` has them for each network and the
+lines that set them. Every command takes `--help`.
 
 ## First steps with `keel`
 
 ```
 keel keygen                                   # a new key: prints the address and the secret
-keel --rpc https://testnet.keelchain.com/rpc --chain-id 3 account <address>
-keel --rpc https://testnet.keelchain.com/rpc --chain-id 3 send --secret <secret> --wait 30 lock-budget 1000000
-keel --rpc https://testnet.keelchain.com/rpc --chain-id 3 send --secret <secret> --wait 30 transfer <to> KEEL 5000000
+keel --rpc $KEEL_RPC --chain-id $KEEL_CHAIN_ID account <address>
+keel --rpc $KEEL_RPC --chain-id $KEEL_CHAIN_ID send --secret <secret> --wait 30 lock-budget 1000000
+keel --rpc $KEEL_RPC --chain-id $KEEL_CHAIN_ID send --secret <secret> --wait 30 transfer <to> KEEL 5000000
 ```
 
 Amounts are in the smallest unit (1 KEEL = 1,000,000 orcas). A new address
-needs KEEL before it can act: claim some at
+needs KEEL before it can act: on the testnet claim some at
 [faucet.keelchain.com](https://faucet.keelchain.com/), then lock 1 KEEL as
 above (`how-it-works.md`, section 7). The secret is a private key: keep it
-out of shell history and scripts you share. The testnet's chain id is 3; a
-local devnet's is 1.
+out of shell history and scripts you share.
 
 ## Updating and removing
 

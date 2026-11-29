@@ -31,13 +31,8 @@ Shares are basis points and must sum to 10,000; `total_supply` defaults
 to the cap. `keel genesis-build --allocation default` issues them for a
 new network and `--allocation alloc.json` overrides them (the same flag on
 `keel genesis-from-export`). Without the flag nothing is issued at
-genesis, which is how the testnet has run so far; the two rewards are
+genesis (a test network that only needs funded keys); the two rewards are
 still minted up to the default caps.
-
-The split was 40% treasury and 10% validators until 2026-11-29. It moved
-to 25% and 25% so that half of the supply is earned by the people who
-secure and use the chain instead of being issued to a treasury on day
-one.
 
 ### Open before mainnet
 
@@ -335,7 +330,7 @@ person who came on their own, and the wrong chore for an exchange with a
 hundred thousand accounts: it would have to send each one a KEEL and
 manage it. So each tier includes a daily pool of actions for the accounts
 the client attested, capped per user. That is not a free grant to anyone
-with a keypair, which is what made the old free budget a sybil hole: the
+with a keypair, which would be a sybil hole: the
 pool is finite, it is paid for, and only accounts a registered client
 vouched for draw on it.
 

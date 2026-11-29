@@ -26,9 +26,13 @@ demand; this page is only about supply.
 Issued at genesis: 10,500,000,000 KEEL. Minted over time: 10,500,000,000
 KEEL.
 
-Until 2026-11-29 the treasury had 40% and validators 10%. It moved to 25%
-and 25% so that half of the supply is earned by the people who secure and
-use the chain instead of being issued to a treasury on day one.
+Half is minted, not issued, on purpose: that half is earned by the people
+who secure and use the chain, instead of sitting in a treasury on day
+one.
+
+This is the allocation a network gets when its genesis is built with it,
+and the one mainnet will be built with. Once a network has started, the
+split is part of its genesis and cannot be changed on it.
 
 ## Treasury: 25%
 
@@ -149,8 +153,9 @@ of the team bucket, and the cliff and duration. Without the flag nothing
 is issued at genesis and the treasury starts empty; the two rewards are
 still minted up to the default caps (`cli.md`).
 
-The testnet has run without the allocation so far, so its treasury holds
-only what fees have brought it. It gets the allocation at its next reset.
+A test network may be built without it or with other numbers; what a
+given network was built with is in its genesis file, and the calls below
+show the result. `testnet.md` says how the public testnet stands.
 
 ## Checking it on a running network
 

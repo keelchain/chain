@@ -25,6 +25,7 @@ PAGES=(
   "rpc|chain/crates/keel-rpc/API.md|Node RPC|The node's HTTP API: status, accounts, submitting signed actions, receipts, order book, vaults, governance, readiness, state sync."
   "ws|chain/crates/keel-rpc/API-WS.md|WebSocket subscriptions|Filtered, sequenced subscriptions on the node and the indexer: accounts, pairs, deposits, order books, gaps and replay."
   "deposits|docs/deposits.md|Deposits and withdrawals|Funding an account with Bitcoin or Tron on the testnet, confirmation depths, and withdrawing."
+  "endpoints|docs/endpoints.md|Network endpoints|The node RPC, read API, WebSocket, chain id, explorer, Harbor and faucet of each network, and the names every example in these docs uses for them."
   "networks|docs/networks.md|Supported networks|Bitcoin, Ethereum, BNB Smart Chain, Tron and Solana: what each vault is, its addresses, depth, assets and quirks, with the live state of every network read from the chain."
   "wallet|docs/wallet.md|Keel Wallet|The wallet's provider API, key model and what a client site needs to connect."
   "connect-keel-wallet|docs/connect-keel-wallet.md|Connect Keel Wallet|Adding a Connect button to a site or app: the provider, login challenges, signing, session keys, mobile."

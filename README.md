@@ -39,6 +39,9 @@ keel --version
 keel --rpc https://testnet.keelchain.com/rpc status
 ```
 
+That address is the public testnet's. `docs/endpoints.md` lists every
+network's addresses and chain id.
+
 `docs/install.md` ([keelchain.com/docs/install](https://keelchain.com/docs/install/))
 has the steps per system, first commands, and building from source. The
 `Release command-line tools` workflow publishes a release `keel-v<version>`;

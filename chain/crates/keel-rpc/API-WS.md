@@ -54,7 +54,7 @@ set to the last height it saw.
 ```ts
 import { KeelSocket } from "@keelchain/sdk";
 
-const ws = new KeelSocket("wss://testnet.keelchain.com/rpc/v1/ws");
+const ws = new KeelSocket(KEEL_WS); // the network's WebSocket: endpoints.md
 ws.on("event", (f) => console.log(f.channel, f.data));
 ws.on("book_delta", (f) => applyDelta(f.pair, f.changes));
 ws.on("gap", async (f) => {

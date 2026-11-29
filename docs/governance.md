@@ -1,11 +1,10 @@
 # What governance can change
 
 Everything on this page is a number or a set that a `ParamChange` proposal
-can move. There is no administrative key: the parameter admin was removed
-on 2026-11-15, so a vote is the only way (`how-it-works.md` §4), and the
+can move. There is no administrative key, so a vote is the only way (`how-it-works.md` §4), and the
 explorer's Governance page is where it is proposed, voted and executed.
 Nothing here is a constant in the
-code any more: the modules read every cap from chain state, so a change is
+code: the modules read every cap from chain state, so a change is
 a transaction with a tx id, visible in the explorer under Governance, and
 takes effect from the block that includes it. What is *not* on this page
 (the last section) is fixed by the protocol or chosen by each node
@@ -36,12 +35,12 @@ They are tuned by vote, not by code:
 | `budget.action_fee_keel` | 0 | With `budget.base` at 0 and this above 0 the chain is in *fee mode*: an address with no earned or locked capacity left pays this many orcas per action, through the fee split. At 0 such an address is refused (`BUDGET_EXHAUSTED`). |
 | `budget.activation_keel` | 100,000 (0.1 KEEL) | The least KEEL an address must hold before any budget-spending action from it is accepted (`NOT_ACTIVATED` otherwise). Spendable, locked, unlocking and bonded KEEL and the refundable offer and proposal deposits all count; trade escrow does not. Observer actions, cancels and a session key revoking itself are exempt. 0 turns the floor off. |
 
-Why there is no free grant. Until 2026-11-21 every address started with
-500 free actions, and the activation floor was meant to price them: a key
-had to hold 0.1 KEEL before its grant counted. But holding is not paying.
+Why there is no free grant. A grant of free actions per address cannot
+be priced by making a key hold 0.1 KEEL before the grant counts, because
+holding is not paying.
 One coin could be walked from key to key, each new key spending its grant
 and using its last action to pass the coin on, so the same 0.1 KEEL
-bought free actions without end. A lock does not have that hole: the KEEL
+would buy free actions without end. A lock does not have that hole: the KEEL
 that grants capacity stays where it is for the unlock delay. A user needs
 1 KEEL, locks it once, has a hundred actions a day and gets the coin back
 whenever they leave. What a new address needs is that first KEEL: from the
@@ -59,9 +58,9 @@ budget knobs:
 | `budget.max_per_block` | 200 | Most actions one address may put in one block (`BLOCK_CAP`). A free lock counts. |
 | `budget.price_per_action` | 1,000 | Price of one action under `BuyBudget` (adds to `earned`). |
 
-## Limits that used to be constants
+## Limits
 
-Added as governance parameters in schema 9 (2026-11-15). Each has a bound
+Caps the modules read from chain state. Each has a bound
 so a vote cannot set a cap that locks the chain out of offers, sessions or
 proposals altogether.
 

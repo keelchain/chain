@@ -1,8 +1,8 @@
 # Run an exchange on Keel: getting started
 
 This is the short path from nothing to an exchange whose users trade on
-Keel. It is the same on the testnet and on mainnet; the links below are the
-testnet's. The longer pages behind each step are `models.md` (who holds
+Keel. It is the same on every network; `endpoints.md` has each network's
+addresses. The longer pages behind each step are `models.md` (who holds
 the funds), `clients.md` (the integration contract and the pricing) and
 `tokenomics.md` (why it is priced this way).
 

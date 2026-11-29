@@ -30,8 +30,8 @@ the rest of this page is not for you.
 
 ## What is stable
 
-`https://testnet.keelchain.com/rpc/v1` (node) and `/api/v1` (indexer) are
-the contract. Within `v1` routes and fields are only added, never removed or
+The node's `/rpc/v1` and the indexer's `/api/v1` are the contract, on
+every network (`endpoints.md` has each network's addresses). Within `v1` routes and fields are only added, never removed or
 renamed; a deprecation is announced thirty days ahead in the changelog and
 kept working meanwhile. The reference pages are `rpc`, `api` and `ws` under
 keelchain.com/docs, and `@keelchain/sdk` on npm tracks them.
@@ -438,7 +438,8 @@ in your KMS. Two keys, with two jobs:
   `SwapCustody` and `ReleaseCustodyHold`. The operator approves it in
   Harbor (Business, Service keys); your service can hand them a link that
   fills the form in, so no address is copied:
-  `https://harbor.keelchain.com/testnet/business/keys?key=<address>&scope=12&name=<your service>`.
+  `https://harbor.keelchain.com/<network>/business/keys?key=<address>&scope=12&name=<your service>`
+  (`<network>` is `testnet` or `mainnet`).
   It has **its own nonce**, so an action signed in Harbor
   or the CLI can never take a nonce your service already signed for, and
   it cannot buy a plan, change fees or pay out. Payouts

@@ -1,7 +1,7 @@
 # Keel node HTTP/WS API (v1)
 
-Base: `https://testnet.keelchain.com/rpc` on the public testnet (`GET
-/rpc/v1/status`); a node you run answers on `http://127.0.0.1:<rpc-port>`
+Base: the network's node RPC, `KEEL_RPC` in `endpoints.md` (`GET
+$KEEL_RPC/v1/status`); a node you run answers on `http://127.0.0.1:<rpc-port>`
 (`--rpc-port`, the p2p port + 2000; devnet 5000+i). JSON everywhere.
 Amounts are integers in smallest units (for KEEL: orcas, 1,000,000 to the
 KEEL) and may exceed 2^53: parse as
@@ -86,4 +86,4 @@ subscribes receives `blocks`, which is the earlier per-block feed.
 `/v1` is frozen: routes and fields are added, never removed or renamed. A
 deprecation is announced thirty days ahead in the changelog and keeps working
 meanwhile. Action submission may require an API key (`Authorization: Bearer`)
-on the public testnet; reads never do.
+on a public network; reads never do.
