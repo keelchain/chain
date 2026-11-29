@@ -8,9 +8,11 @@
 #
 # Steps: devnet + regtest (as custody-e2e.sh); keygen ceremony (primes are
 # cached under ~/.cache/keel-tss); vault registered with the threshold key;
-# observers with tss_url = the local signer; deposit credited by SPV proof
-# and quorum; withdrawal signed by two signers, broadcast, mined, observed
-# back; then a forged /sign request is refused with 403.
+# observers with tss_url = the local signer; a Bitcoin checkpoint set by
+# vote, then headers relayed by the observers; deposit credited by SPV
+# proof against that header chain and quorum; withdrawal signed by two signers, broadcast, mined, observed
+# back; a forged /sign request is refused with 403; then regtest
+# reorganises two blocks deep and the chain follows the heavier branch.
 #
 # Env: KEEL_DEVNET_DIR, RPC_BASE, CARGO_TARGET_DIR, NO_BUILD=1, KEEP=1,
 #      BTC_RPC_PORT (18643), BTC_P2P_PORT (18644), TSS_BASE (7300),
@@ -142,6 +144,7 @@ sync_secs = 3
 deposits_secs = 2
 outbound_secs = 2
 fees_secs = 5
+relay_secs = 3
 
 [bitcoin]
 rpc_url = "http://127.0.0.1:$BTC_RPC_PORT"
@@ -169,6 +172,28 @@ for i in 0 1 2; do
     > "$KEEL_DEVNET_DIR/observers/$i.log" 2>&1 &
 done
 wait_for "observer wallets" 60 bash -c "[[ \$(bcli listwallets | grep -c keel-observer) -eq 3 ]]"
+
+# ---------------------------------------------------------------- the light client: a checkpoint, then relayed headers
+# The chain starts its view of Bitcoin from one header the validators vote
+# for (on a network, the genesis carries it). From then on no vote is
+# needed: the observers relay every new header, and the chain checks each
+# one's proof of work itself.
+btc_view() { curl -sf "$RPC0/v1/ready/BTC" | json "d['checkpoint']['$1']" 2>/dev/null; }
+CP_H=$(bcli getblockcount); CP_HASH=$(bcli getblockhash "$CP_H")
+CP_HEADER=$(bcli getblockheader "$CP_HASH" false)
+CP_T0=$(bcli getblockheader "$(bcli getblockhash $((CP_H - CP_H % 2016)))" | python3 -c 'import sys,json; print(json.load(sys.stdin)["time"])')
+say "governance sets the Bitcoin checkpoint at height $CP_H"
+OUT=$("$KEEL" --rpc "$RPC0" send --secret "${OBS_SECRET[0]}" --wait 30 gov propose "Bitcoin checkpoint at $CP_H" \
+  "{\"SetBtcCheckpoint\":{\"network\":3,\"height\":$CP_H,\"header\":\"$CP_HEADER\",\"period_start_time\":$CP_T0}}")
+PID=$(echo "$OUT" | python3 -c 'import sys,json; t=sys.stdin.read(); d=json.loads(t[t.index("{"):]); print(next(e["ProposalCreated"]["proposal_id"] for e in d["events"] if "ProposalCreated" in e))') || { echo "$OUT"; fail "checkpoint proposal refused"; }
+for s in "${OBS_SECRET[@]}"; do "$KEEL" --rpc "$RPC0" send --secret "$s" --wait 30 gov vote "$PID" yes >/dev/null || fail "vote on the checkpoint refused"; done
+wait_for "checkpoint proposal passed" 240 bash -c "curl -sf $RPC0/v1/gov/proposals/$PID | python3 -c 'import sys,json; sys.exit(0 if json.load(sys.stdin)[\"status\"]==\"Passed\" else 1)'"
+wait_for "checkpoint executed" 120 bash -c "\"$KEEL\" --rpc \"$RPC0\" send --secret \"${OBS_SECRET[0]}\" --wait 30 gov execute $PID 2>/dev/null | grep -q '\"ProposalExecuted\"'"
+[[ "$(btc_view tip_height)" == "$CP_H" ]] || fail "the chain's Bitcoin tip is $(btc_view tip_height), expected the checkpoint $CP_H"
+mine 5
+in_step() { [[ "$(btc_view tip_height)" == "$(bcli getblockcount)" && "$(btc_view tip_hash)" == "$(bcli getbestblockhash)" ]]; }
+wait_for "the observers to relay 5 new headers" 60 in_step
+say "relayed: the chain's Bitcoin tip is $(btc_view tip_height), with no vote"
 
 # ---------------------------------------------------------------- deposit
 # The user is a fresh key: it needs the activation dust (`budget.activation_keel`,
@@ -214,4 +239,17 @@ CODE=$(curl -s -o "$TSS_DIR/forged2.json" -w '%{http_code}' -X POST "http://127.
   -H 'content-type: application/json' -d "{\"digest\":\"$(printf 'ab%.0s' $(seq 1 32))\",\"path\":[0,0],\"context\":{\"chain\":\"BTC\",\"batch_id\":999,\"raw_tx\":\"$BOGUS_TX\",\"input\":0,\"prevout_value\":1000,\"prevout_pubkey\":\"$PUB\",\"network\":\"regtest\"}}")
 [[ "$CODE" == 403 ]] || { cat "$TSS_DIR/forged2.json"; fail "forged batch answered $CODE, expected 403"; }
 grep -q "refused by policy" "$TSS_DIR/serve-0.log" || fail "signer 0 did not log the refusal"
-say "PASS: 2-of-3 threshold custody with policy: deposit credited, withdrawal signed and paid, forged requests refused"
+# ---------------------------------------------------------------- Bitcoin reorganises
+# The last two blocks are replaced by a branch of three. The observers send
+# the new branch, and the chain takes it because it carries more work.
+OLD_TIP=$(bcli getbestblockhash); OLD_H=$(bcli getblockcount)
+wait_for "the chain at the Bitcoin tip before the reorganisation" 60 in_step
+bcli invalidateblock "$(bcli getblockhash $((OLD_H - 1)))"
+mine 3
+[[ "$(bcli getblockcount)" == "$((OLD_H + 1))" && "$(bcli getbestblockhash)" != "$OLD_TIP" ]] || fail "regtest did not reorganise"
+wait_for "the chain to follow the heavier branch" 90 in_step
+grep -q '"replaced": *2' <(curl -sf "$RPC0/v1/blocks/$(height "$RPC0")/receipts"; for h in $(seq $(( $(height "$RPC0") - 40 )) "$(height "$RPC0")"); do curl -sf "$RPC0/v1/blocks/$h/receipts"; done) \
+  || fail "no BtcHeadersRelayed event reports the two replaced blocks"
+say "reorganisation of 2 blocks followed: tip $(btc_view tip_height) $(btc_view tip_hash)"
+[[ "$(curl -sf "$RPC0/v1/consensus/faults" | json 'len(d["faults"])')" == 0 ]] || fail "an honest devnet reported a consensus fault"
+say "PASS: 2-of-3 threshold custody with policy: deposit credited through relayed headers, withdrawal signed and paid, forged requests refused, reorganisation followed"

@@ -229,7 +229,7 @@ sudo install -m 644 "$D"/infra/testnet/systemd/* /etc/systemd/system/
 sudo systemctl daemon-reload
 UNITS="keel-validator@$N keel-observer@$N keel-vote.timer keel-probe.timer keel-backup.timer"
 [ "$SIGNER_MODE" = tss ] && UNITS="$UNITS keel-tss@$N"
-[ "$IS_HOST0" = true ] && UNITS="$UNITS keel-indexer keel-btc-checkpoint.timer"
+[ "$IS_HOST0" = true ] && UNITS="$UNITS keel-indexer"
 # shellcheck disable=SC2086
 sudo systemctl enable $UNITS >/dev/null 2>&1
 sudo systemctl restart "keel-validator@$N"; wait_rpc
@@ -287,10 +287,13 @@ else
 fi
 unset OPS
 sudo systemctl start keel-vote.timer keel-probe.timer keel-backup.timer
-sudo systemctl stop keel-btc-checkpoint-vote.timer 2>/dev/null || true; sudo systemctl disable keel-btc-checkpoint-vote.timer 2>/dev/null || true
+# The light client's view of Bitcoin is kept current by the observers'
+# header relay, so nothing proposes a checkpoint on a schedule any more.
+for t in keel-btc-checkpoint-vote.timer keel-btc-checkpoint.timer; do
+  sudo systemctl stop "$t" 2>/dev/null || true; sudo systemctl disable "$t" 2>/dev/null || true
+done
 if [ "$IS_HOST0" = true ]; then
   sudo systemctl restart keel-indexer
-  sudo systemctl start keel-btc-checkpoint.timer
   # The faucet is an ordinary account, so a reset leaves it empty and every
   # claim is admitted and then fails with NOT_ENOUGH_FUNDS. Top it up from
   # the genesis account whenever it holds less than half a float of
@@ -330,9 +333,12 @@ if [ "$IS_HOST0" = true ]; then
   else
     echo "indexer did not answer /v1/faucet; the faucet was not topped up (faucet off, or the indexer is still starting)"
   fi
-  if [ "$FRESH" = true ] && [ "$SIGNER_MODE" = local ]; then
-    # Deposits verify against a Bitcoin checkpoint; propose the first one now
-    # (the oneshot waits for the vote and timelock, so do not block on it).
+  if [ "$FRESH" = true ] && [ "$EXT" != mainnet ] \
+    && curl -sf "$RPC/v1/ready/BTC" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("checkpoint") is None else 1)'; then
+    # Deposits verify against a Bitcoin checkpoint. A genesis built with
+    # KEEL_BTC_CHECKPOINT carries it; without one, a test network proposes
+    # it once now (the oneshot waits for the vote and timelock, so do not
+    # block on it). The observers' relay keeps it current from there.
     sudo systemctl start --no-block keel-btc-checkpoint.service
   fi
   if [ "$FRESH" = true ] && [ "${KEEL_CLIENTS:-[]}" != "[]" ]; then

@@ -160,11 +160,35 @@ joins `validator_rewards`. At each epoch boundary the pool is distributed: obser
 validators pro rata to power, with each validator's delegators receiving
 their pro-rata slice automatically. There is no claim step.
 
-Slashing parameters exist (`slash_double_sign_bps` 5%,
-`slash_false_observation_bps` 100%) and the slashing routine is written
-(burns the bond, jails the validator), but **no code path calls it yet**.
-Until it is wired, misbehaviour is punished only by governance removing
-the address from a set. This is listed in section 17.
+**Slashing.** A bond is something to lose, and three things take it.
+
+- *A validator signs two conflicting consensus votes in one view.* The
+  two signed votes are the proof. Every node keeps the proofs it sees
+  (`GET /v1/consensus/faults`) and any observer hands them in
+  (`ReportConsensusFault`). The chain checks both signatures against the
+  validator set it recorded for that epoch, burns
+  `slash_double_sign_bps` (5%) of the validator's own bonds, and jails
+  it for a week of blocks. Each fault is punished once. After the term
+  the validator sends `Unjail`; leaving and bonding again does not
+  shorten it.
+- *An observer attests one deposit two ways*, or differently from the
+  quorum that credited it. A deposit is one output of one transaction:
+  its recipient, asset and amount are facts. The observer loses
+  `slash_false_observation_bps` (100%) of its bonds and its seat, which
+  only a `SetObservers` vote gives back.
+- *A `Slash` proposal passes*, for what the chain cannot see by itself:
+  a quorum that credited something that never happened, an arbitrator
+  that ruled against the evidence.
+
+What is slashed is burned. It covers what the address is in the middle
+of unbonding, so nobody leaves ahead of a proof. Delegations to a
+slashed validator are not touched.
+
+An observer's key signs every few seconds, so it lives on a server; the
+bond behind it should not. A bonded account **backs** an observer
+(`BackObserver`, or the genesis): whatever the observer is slashed for,
+its backer is slashed for too, and the backer cannot withdraw while the
+observer holds its seat.
 
 ## 3. KEEL, issuance and the USD stablecoin
 
@@ -261,7 +285,8 @@ an asset; spend from the treasury; schedule a software upgrade (version and
 height at which unupgraded nodes halt); set the arbitrator, attester or
 observer sets (with the observer threshold); set a stablecoin basket
 entry; pause a module until a height; bind a token contract; set the
-Bitcoin or Ethereum light-client checkpoint; or a text proposal.
+Bitcoin or Ethereum light-client checkpoint; slash a bond; or a text
+proposal.
 
 ### 4.2 No parameter admin
 
@@ -1084,7 +1109,7 @@ value; and a marketplace that is a client, not a gatekeeper.
 | Secret | Held by | Consequence of loss or theft |
 |---|---|---|
 | User seed phrase / extension vault | the user | loss = funds unrecoverable; theft = full control of that address |
-| Validator consensus key | each validator | theft allows double-signing (slashing planned) |
+| Validator consensus key | each validator | theft allows double-signing, which costs the validator 5% of its bond each time and a week in jail |
 | Observer chain key (`KEEL_OBSERVER_SECRET`) | each observer | theft allows false observations until the quorum and proofs stop them; bond at stake |
 | Vault key share (CGGMP21) | each observer's signer daemon, passphrase-encrypted | one share is useless alone; threshold shares move the vault |
 | LND wallet and macaroon | observers running Lightning | exposure bounded by the pool cap |
@@ -1119,8 +1144,9 @@ to its operator keys.
 
 ## 17. Known gaps (specified but not built)
 
-- Slashing: the routine exists, nothing calls it; `slash_*` parameters are
-  unread.
+- Slashing covers conflicting consensus votes and conflicting deposit
+  attestations. A validator that is simply offline is not slashed or
+  jailed, and a payout an observer attested wrongly is for a `Slash` vote.
 - Referral share (`referral_share_bps`) is a TODO in the P2P release path.
 - Observer quorum uses the governance-set count; `observer_quorum_bps` is
   not applied.

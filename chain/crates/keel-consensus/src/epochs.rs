@@ -24,7 +24,8 @@ use commonware_consensus::{
     marshal::{core::Mailbox as MarshalMailbox, standard::Standard, Update},
     simplex::{self, elector::RoundRobin, Floor, ForwardPolicy, SkipBudget, SkipPolicy},
     types::{Epoch, Epocher, FixedEpocher, Height, ViewDelta},
-    Automaton, CertifiableAutomaton, Heightable, Relay, Reporter,
+    Automaton, CertifiableAutomaton, Epochable as _, Heightable, Relay, Reporter, Reporters,
+    Viewable as _,
 };
 use commonware_cryptography::{
     certificate::{Provider, Scoped},
@@ -147,6 +148,32 @@ impl Reporter for EpochReporter {
             if self.tx.try_send(Msg::Finalized { block, ack }).is_err() {
                 warn!("epoch orchestrator mailbox full or closed");
             }
+        }
+        Feedback::Ok
+    }
+}
+
+/// Engine-side reporter that picks proofs of conflicting votes out of the
+/// activity stream and hands them to the state machine.
+pub struct FaultReporter<M: StateMachine> {
+    app: Application<M>,
+}
+
+impl<M: StateMachine> Clone for FaultReporter<M> {
+    fn clone(&self) -> Self {
+        Self {
+            app: self.app.clone(),
+        }
+    }
+}
+
+impl<M: StateMachine> Reporter for FaultReporter<M> {
+    type Activity = crate::types::Activity;
+
+    fn report(&mut self, activity: Self::Activity) -> Feedback {
+        if let Some(evidence) = crate::fault::evidence(&activity) {
+            warn!(epoch = %activity.epoch(), view = %activity.view(), "a validator signed conflicting votes");
+            self.app.with_mut(|m| m.report_fault(evidence));
         }
         Feedback::Ok
     }
@@ -463,7 +490,12 @@ where
                 blocker: self.blocker.clone(),
                 automaton: self.automaton.clone(),
                 relay: self.automaton.clone(),
-                reporter: self.marshal.clone(),
+                reporter: Reporters::from((
+                    self.marshal.clone(),
+                    FaultReporter {
+                        app: self.app.clone(),
+                    },
+                )),
                 track_historical_votes: false,
                 strategy: self.strategy.clone(),
                 partition: format!("{}-consensus-{}", self.partition_prefix, epoch),

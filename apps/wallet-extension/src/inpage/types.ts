@@ -79,6 +79,8 @@ export type Action =
   | { Delegate: { validator: Address; amount: Amount } }
   | { Undelegate: { validator: Address; amount: Amount } }
   | 'ClaimRewards'
+  | 'Unjail'
+  | { BackObserver: { observer: Address; back: boolean } }
   | { Vote: { proposal_id: Amount; choice: VoteChoice } }
   | { ExecuteProposal: { proposal_id: Amount } }
   | { LockBudget: { amount: Amount } }

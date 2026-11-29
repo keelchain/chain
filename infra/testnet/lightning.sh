@@ -4,7 +4,8 @@
 # ready for the observer. Run by deploy-remote.sh on host 0 when
 # KEEL_LIGHTNING=1; safe to run again.
 #
-#   lightning.sh install             download and verify LND (once)
+#   lightning.sh install             download LND and check its signature (once)
+#   lightning.sh verify-release      only check the release's signature and print the verdict
 #   lightning.sh configure           write lnd.conf and the unit, start it
 #   lightning.sh bring-up            wait for it, create the wallet if there is none
 #   lightning.sh ready               exit 0 once the REST API and the macaroon exist
@@ -37,6 +38,30 @@ MACAROON="$LND_DIR/data/chain/bitcoin/$EXT/admin.macaroon"
 TLS="$LND_DIR/tls.cert"
 SUDO=${LND_SUDO-sudo}
 
+# The maintainer whose signature on the release manifest is required, and
+# the fingerprint of that maintainer's primary key. Both are the ones the
+# LND repository's own scripts/verify-install.sh lists. The key file is
+# fetched, and trusted only if its fingerprint is this one.
+LND_SIGNER=${LND_SIGNER:-roasbeef}
+LND_SIGNER_FPR=${LND_SIGNER_FPR:-A5B61896952D9FDA83BC054CDC42612E89237182}
+LND_KEY_URL=${LND_KEY_URL:-https://raw.githubusercontent.com/lightningnetwork/lnd/master/scripts/keys/$LND_SIGNER.asc}
+
+# verify_manifest <dir>: <dir>/manifest.txt carries a valid signature
+# (<dir>/manifest.sig) made by a key that belongs to LND_SIGNER_FPR.
+verify_manifest() {
+  local work=$1 home status
+  command -v gpg >/dev/null || { echo "gpg is needed to check who signed the LND release (apt-get install gnupg)"; return 1; }
+  home=$(mktemp -d); chmod 700 "$home"
+  gpg --homedir "$home" --batch --quiet --import "$work/signer.asc" 2>/dev/null || { rm -rf "$home"; echo "the LND signer's key does not import"; return 1; }
+  # The verdict is read from gpg's machine output: a VALIDSIG line whose
+  # last field is the primary key, and a signature gpg calls good. A good
+  # signature by a key that has since expired still proves who signed.
+  status=$(gpg --homedir "$home" --batch --status-fd 1 --verify "$work/manifest.sig" "$work/manifest.txt" 2>/dev/null || true)
+  rm -rf "$home"
+  echo "$status" | grep -Eq '^\[GNUPG:\] (GOODSIG|EXPKEYSIG) ' \
+    && echo "$status" | awk '$2 == "VALIDSIG" { print $NF }' | grep -qix "$LND_SIGNER_FPR"
+}
+
 install_lnd() {
   if [ -x "$BIN_DIR/lnd" ] && "$BIN_DIR/lnd" --version 2>/dev/null | grep -q "${LND_VERSION#v}"; then
     echo "lnd ${LND_VERSION} is installed"; return 0
@@ -46,15 +71,18 @@ install_lnd() {
   local work; work=$(mktemp -d)
   curl -fsSL -o "$work/$name.tar.gz" "$base/$name.tar.gz"
   curl -fsSL -o "$work/manifest.txt" "$base/manifest-$LND_VERSION.txt"
-  # The archive must be the one the release manifest lists. This catches a
-  # damaged or swapped download; it does not prove who made the release.
-  # For that, verify the manifest's signature with the LND maintainers'
-  # keys before a mainnet install (the LND release page says how).
+  curl -fsSL -o "$work/manifest.sig" "$base/manifest-$LND_SIGNER-$LND_VERSION.sig"
+  curl -fsSL -o "$work/signer.asc" "$LND_KEY_URL"
+  # Two checks, in this order. The manifest is signed by the maintainer
+  # whose key fingerprint is pinned above: that says who made the release.
+  # The archive is the one that manifest lists: that says this download is
+  # that release. Either failing installs nothing.
+  verify_manifest "$work" || { echo "the LND release manifest is not signed by $LND_SIGNER ($LND_SIGNER_FPR); nothing was installed"; rm -rf "$work"; return 1; }
   (cd "$work" && grep " $name.tar.gz\$" manifest.txt | sha256sum -c -) || { echo "the LND archive does not match its manifest"; rm -rf "$work"; return 1; }
   tar -xzf "$work/$name.tar.gz" -C "$work"
   $SUDO install -m 755 "$work/$name/lnd" "$work/$name/lncli" "$BIN_DIR/"
   rm -rf "$work"
-  echo "installed lnd $LND_VERSION"
+  echo "installed lnd $LND_VERSION, signed by $LND_SIGNER"
 }
 
 conf() {
@@ -183,11 +211,18 @@ SECTION
 
 case "${1:-}" in
   install) install_lnd;;
+  verify-release)
+    work=$(mktemp -d); base="https://github.com/lightningnetwork/lnd/releases/download/$LND_VERSION"
+    curl -fsSL -o "$work/manifest.txt" "$base/manifest-$LND_VERSION.txt"
+    curl -fsSL -o "$work/manifest.sig" "$base/manifest-$LND_SIGNER-$LND_VERSION.sig"
+    curl -fsSL -o "$work/signer.asc" "$LND_KEY_URL"
+    if verify_manifest "$work"; then rm -rf "$work"; echo "lnd $LND_VERSION: manifest signed by $LND_SIGNER ($LND_SIGNER_FPR)"
+    else rm -rf "$work"; echo "lnd $LND_VERSION: the manifest is NOT signed by $LND_SIGNER ($LND_SIGNER_FPR)"; exit 1; fi;;
   configure) configure;;
   conf) conf;;
   bring-up) bring_up;;
   ready) ready;;
   status) status;;
   observer-section) observer_section;;
-  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2;;
+  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2;;
 esac

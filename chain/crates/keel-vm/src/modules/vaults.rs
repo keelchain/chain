@@ -293,6 +293,7 @@ pub fn apply(
         }
         Action::Withdraw(w) => withdraw(state, ctx, signer, tx_id, w),
         Action::RegisterVault(r) => register_vault(state, ctx, signer, r),
+        Action::RelayBtcHeaders { headers } => relay_btc_headers(state, signer, headers),
         _ => Err(VmError::Invalid("not a vaults action".into())),
     }
 }
@@ -343,6 +344,36 @@ fn request_address(
     }])
 }
 
+/// Fold relayed Bitcoin headers into the light client. The headers prove
+/// themselves (proof of work, target, linkage), so one observer is enough
+/// and a wrong relay changes nothing.
+fn relay_btc_headers(
+    state: &mut State,
+    signer: Address,
+    headers: &[Vec<u8>],
+) -> Result<Vec<Event>, VmError> {
+    require_observer(state, &signer)?;
+    let vaults = &mut state.vaults;
+    let chain = vaults
+        .btc_chain
+        .as_mut()
+        .ok_or_else(|| VmError::Invalid("no bitcoin checkpoint to extend from".into()))?;
+    let relayed = chain
+        .relay(&mut state.btc_tail, headers)
+        .map_err(|e| VmError::Invalid(format!("btc headers: {e}")))?;
+    if relayed.added == 0 {
+        return Err(VmError::Invalid(
+            "btc headers: every header is already known".into(),
+        ));
+    }
+    Ok(vec![Event::BtcHeadersRelayed {
+        tip_height: relayed.tip_height,
+        tip_hash: keel_lc_btc::block_hash_hex(&chain.tip_hash),
+        added: relayed.added,
+        replaced: relayed.replaced,
+    }])
+}
+
 pub(crate) fn require_observer(
     state: &State,
     signer: &Address,
@@ -369,9 +400,14 @@ pub(crate) fn verify_proof(state: &mut State, o: &DepositObservation) -> Result<
             Chain::Bitcoin,
         ) => {
             let res = match state.vaults.btc_chain.as_mut() {
-                Some(chain) => {
-                    chain.verify_deposit(headers, merkle_proof, *tx_index, o.tx_hash, required)
-                }
+                Some(chain) => chain.verify_deposit_with(
+                    &mut state.btc_tail,
+                    headers,
+                    merkle_proof,
+                    *tx_index,
+                    o.tx_hash,
+                    required,
+                ),
                 None => keel_lc_btc::verify_deposit(
                     headers,
                     merkle_proof,
@@ -485,6 +521,17 @@ fn observe_deposit(
         external_tx: o.external_tx.clone(),
     };
     let digest = attestation.digest();
+    // One deposit has one recipient, asset and amount. An observer that
+    // says otherwise than it said before is punished and its vote is not
+    // counted.
+    let said = super::faults::Claim {
+        deposit_index: o.deposit_index,
+        amount: o.amount,
+        asset: o.asset.clone(),
+    };
+    if let Err(punished) = super::faults::claim(state, signer, key, said.clone()) {
+        return Ok(punished);
+    }
     let entry = state
         .vaults
         .pending
@@ -532,6 +579,7 @@ fn observe_deposit(
         pending.status = DepositStatus::Credited;
         state.vaults.credited.insert(key);
         events.append(&mut ev);
+        events.extend(super::faults::settle(state, key, &said));
         return Ok(events);
     }
     let usd = tokens::usd_value(state, &o.asset, o.amount).unwrap_or(0);
@@ -543,7 +591,14 @@ fn observe_deposit(
         tokens::hex(&o.tx_hash),
         o.index
     );
-    let target = if large { "screening_hold" } else { "deposit" };
+    // Past the network's daily cap the deposit is credited on hold and
+    // waits its turn (`caps.rs`).
+    let capped = !super::caps::admit(state, o.chain, usd);
+    let target = if large || capped {
+        "screening_hold"
+    } else {
+        "deposit"
+    };
     let to = AccountKey::new(owner, o.asset.clone(), target).expect("catalog type");
     state.ledger.post(
         &external_id,
@@ -560,13 +615,32 @@ fn observe_deposit(
         .pending
         .get_mut(&digest)
         .expect("inserted above");
-    pending.status = if large {
+    pending.status = if large || capped {
         DepositStatus::Held
     } else {
         DepositStatus::Credited
     };
     state.vaults.credited.insert(key);
-    if large {
+    if capped {
+        super::caps::enqueue(
+            state,
+            super::caps::Queued {
+                chain: o.chain,
+                owner,
+                asset: o.asset.clone(),
+                amount: o.amount,
+                usd,
+                external_id,
+            },
+        );
+        // Height 0: released when the daily cap has room, not at a height.
+        events.push(Event::DepositHeld {
+            owner,
+            asset: o.asset.clone(),
+            amount: o.amount,
+            release_height: 0,
+        });
+    } else if large {
         let release_height = ctx.height + state.params.large_deposit_delay_blocks;
         state.vaults.held.push(HeldDeposit {
             owner,
@@ -595,6 +669,7 @@ fn observe_deposit(
                 .unwrap_or_default(),
         );
     }
+    events.extend(super::faults::settle(state, key, &said));
     Ok(events)
 }
 
@@ -1017,7 +1092,7 @@ fn observe_outbound(
 }
 
 pub fn end_block(state: &mut State, ctx: &BlockContext) -> Vec<Event> {
-    let mut events = Vec::new();
+    let mut events = super::caps::end_block(state, ctx);
     // Release held deposits.
     let due: Vec<HeldDeposit> = state
         .vaults

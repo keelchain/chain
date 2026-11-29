@@ -695,6 +695,41 @@ pub enum Event {
         from: Asset,
         amount: Amount,
     },
+    /// Bitcoin headers were folded into the light client. `replaced` is the
+    /// number of blocks of the previous branch a heavier one took over.
+    BtcHeadersRelayed {
+        tip_height: u64,
+        tip_hash: String,
+        added: u64,
+        replaced: u64,
+    },
+    /// A validator was proven to have signed conflicting consensus votes.
+    ConsensusFault {
+        validator: Address,
+        epoch: u64,
+        view: u64,
+        kind: String,
+        jailed_until: u64,
+    },
+    /// A validator's jail term ended and it asked back in.
+    Unjailed {
+        validator: Address,
+    },
+    /// An observer attested a deposit differently from itself or from the
+    /// quorum that credited it, and lost its seat.
+    ObserverFault {
+        observer: Address,
+        chain: String,
+        tx_hash: String,
+        kind: String,
+    },
+    /// An account started (`back: true`) or stopped answering for an
+    /// observer with its bonds.
+    ObserverBacked {
+        observer: Address,
+        backer: Address,
+        back: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, BorshSerialize, BorshDeserialize)]

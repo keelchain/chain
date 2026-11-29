@@ -4,7 +4,7 @@ Every command of every Keel program, generated from the programs' own
 `--help` by `infra/dev/cli-reference.py`. A command that is not on this
 page does not exist. `install.md` is how to get the programs.
 
-120 commands.
+122 commands.
 
 Three things hold everywhere:
 
@@ -60,6 +60,7 @@ The client: keys, reads, and every action an account can sign.
 - [`keel sign stake delegate`](#keel-sign-stake-delegate)
 - [`keel sign stake undelegate`](#keel-sign-stake-undelegate)
 - [`keel sign stake claim`](#keel-sign-stake-claim)
+- [`keel sign stake unjail`](#keel-sign-stake-unjail)
 - [`keel sign gov propose`](#keel-sign-gov-propose)
 - [`keel sign gov vote`](#keel-sign-gov-vote)
 - [`keel sign gov execute`](#keel-sign-gov-execute)
@@ -109,6 +110,7 @@ The client: keys, reads, and every action an account can sign.
 - [`keel send stake delegate`](#keel-send-stake-delegate)
 - [`keel send stake undelegate`](#keel-send-stake-undelegate)
 - [`keel send stake claim`](#keel-send-stake-claim)
+- [`keel send stake unjail`](#keel-send-stake-unjail)
 - [`keel send gov propose`](#keel-send-gov-propose)
 - [`keel send gov vote`](#keel-send-gov-vote)
 - [`keel send gov execute`](#keel-send-gov-execute)
@@ -199,6 +201,10 @@ Options:
           `<address hex>:<ASSET>:<amount in smallest units>`; repeat per credit
       --params-json <PARAMS_JSON>
           JSON object of `Params` overrides; `budget` merges field by field
+      --back <BACKERS>
+          `<observer>:<account>`: the bonded account that answers for an observer. What the observer is slashed for, that account is slashed for. Repeatable
+      --btc-checkpoint <BTC_CHECKPOINT>
+          A JSON file holding the Bitcoin header the light client starts from: `{"network","height","header","period_start_time"}`, as `infra/mainnet/btc-checkpoint.sh` writes it. With it deposits are credited from the first block and no checkpoint vote is needed
       --allocation <ALLOCATION>
           The KEEL allocation issued at genesis: `default` for the tokenomics split (25% treasury, 15% team, 10% liquidity issued; community and validators minted over time), or a JSON file of `keel_vm::genesis::Allocation`. Omitted: no allocation, so the treasury starts empty (a test network that only needs funded keys)
       --team <TEAM>
@@ -773,6 +779,23 @@ keel sign stake claim
 
 ```
 Usage: keel sign stake claim [OPTIONS]
+
+Options:
+      --rpc <RPC>            Node RPC base URL [default: http://127.0.0.1:5000]
+      --chain-id <CHAIN_ID>  [default: 1]
+  -h, --help                 Print help
+```
+
+### `keel sign stake unjail`
+
+Return a jailed validator to the candidate set once its jail term is over
+
+```
+keel sign stake unjail
+```
+
+```
+Usage: keel sign stake unjail [OPTIONS]
 
 Options:
       --rpc <RPC>            Node RPC base URL [default: http://127.0.0.1:5000]
@@ -1819,6 +1842,23 @@ keel send stake claim
 
 ```
 Usage: keel send stake claim [OPTIONS]
+
+Options:
+      --rpc <RPC>            Node RPC base URL [default: http://127.0.0.1:5000]
+      --chain-id <CHAIN_ID>  [default: 1]
+  -h, --help                 Print help
+```
+
+### `keel send stake unjail`
+
+Return a jailed validator to the candidate set once its jail term is over
+
+```
+keel send stake unjail
+```
+
+```
+Usage: keel send stake unjail [OPTIONS]
 
 Options:
       --rpc <RPC>            Node RPC base URL [default: http://127.0.0.1:5000]

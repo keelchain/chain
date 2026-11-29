@@ -67,7 +67,7 @@ export function Home({ state, onState }: { state: UiState; onState: (s: UiState)
       <SiteAccessBanner />
       <div className="row">
         <select value={network.id} onChange={(e) => void act('switchNetwork', { id: e.target.value })} title="Network">
-          {state.networks.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
+          {state.networks.map((n) => <option key={n.id} value={n.id} disabled={n.placeholder && n.id !== network.id}>{n.placeholder ? `${n.name} (not live yet)` : n.name}</option>)}
         </select>
         <select value={state.activeIndex} onChange={(e) => void act('selectAccount', { index: Number(e.target.value) })} title="Account">
           {state.accounts.map((a) => <option key={a.index} value={a.index}>{a.name}</option>)}

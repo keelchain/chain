@@ -15,6 +15,7 @@ keel-lc-btc.workspace = true
 keel-lc-eth.workspace = true
 keel-attest.workspace = true
 keel-ln.workspace = true
+keel-consensus.workspace = true
 borsh.workspace = true
 serde.workspace = true
 thiserror.workspace = true

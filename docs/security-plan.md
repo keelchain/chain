@@ -100,8 +100,9 @@ that shape, not from any one machine:
   There is no free budget per address to collect by generating keys or by
   moving one coin between them, and governance can add a per-action fee
   (`budget.action_fee_keel`, `docs/governance.md`). A spammer's own
-  addresses run dry first. Validators and observers post bonds; slashing is
-  specified.
+  addresses run dry first. Validators and observers post bonds, and
+  the chain burns them for conflicting consensus votes and conflicting
+  deposit attestations (`docs/how-it-works.md`, section 2).
 - **Custody is threshold.** The vault key exists only as `t`-of-`n` shares
   held by separate signer daemons, each encrypted under its own passphrase;
   `t - 1` compromised shares move nothing. Deposits are credited on light
@@ -326,8 +327,9 @@ What changes:
 
 What threshold signing does not solve, and I should not pretend it does:
 the consensus key has to be hot, so a compromised validator can
-double-sign (slashing is on the mainnet list and the damage is bounded by
-the bond); the faucet and Lightning are hot by nature and are bounded by
+double-sign (each proven double-sign burns 5% of the validator's bond and
+jails it for a week, and it cannot finalize a second history without two
+thirds of the validators); the faucet and Lightning are hot by nature and are bounded by
 their balances; and `t` compromised boxes *are* the vault, which is why
 the boxes get the hardening in section 8 and why the fourth box should be
 on a different provider, or at least a different network, from the
@@ -598,8 +600,9 @@ ever printed, even partially.
 peer in the next deploy, payout freeze if it held a share), keep the disk
 for reading, rebuild from scratch, rotate every secret that was on it, then
 restore state from a verified snapshot. A compromised validator cannot
-rewrite history (section 2); it can double-sign, which is why slashing is
-on the mainnet list.
+rewrite history (section 2); it can double-sign, and every double-sign
+the other nodes see is proof they hand to the chain, which slashes and
+jails the validator.
 
 **Cloudflare is down.** Nothing is reachable and that is the design; there
 is deliberately no direct-to-origin fallback because it would be a

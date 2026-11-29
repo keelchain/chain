@@ -76,6 +76,12 @@ impl NodeApi for Node {
             .copied()
     }
 
+    fn consensus_faults(&self) -> Vec<Vec<u8>> {
+        let state = self.shared.state.lock().expect("state lock");
+        let list = self.shared.faults.lock().expect("faults lock");
+        crate::machine::open_faults(&state, &list)
+    }
+
     fn version(&self) -> String {
         crate::machine::NODE_VERSION.to_string()
     }

@@ -642,6 +642,47 @@ pub struct VmMachine {
     boundaries: Arc<Mutex<BTreeMap<u64, Boundary>>>,
     dir: PathBuf,
     last_credit: Arc<Mutex<BTreeMap<String, (u64, u64)>>>,
+    faults: Arc<Mutex<Vec<Vec<u8>>>>,
+}
+
+/// File of the consensus-fault proofs this node has seen and the chain has
+/// not punished yet (Borsh `Vec<Vec<u8>>`).
+const FAULTS_FILE: &str = "faults.bin";
+/// Most proofs kept; a validator that signs conflicting votes in more
+/// views than this is punished for the first ones.
+const MAX_FAULTS: usize = 256;
+
+fn read_faults(dir: &Path) -> Vec<Vec<u8>> {
+    fs::read(dir.join(FAULTS_FILE))
+        .ok()
+        .and_then(|b| Vec::<Vec<u8>>::try_from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+fn write_faults(dir: &Path, list: &[Vec<u8>]) {
+    let tmp = dir.join(format!("{FAULTS_FILE}.tmp"));
+    let written = borsh::to_vec(&list.to_vec())
+        .map_err(anyhow::Error::from)
+        .and_then(|b| fs::write(&tmp, b).map_err(anyhow::Error::from))
+        .and_then(|()| fs::rename(&tmp, dir.join(FAULTS_FILE)).map_err(anyhow::Error::from));
+    if let Err(e) = written {
+        warn!(?e, "faults write failed");
+    }
+}
+
+/// The proofs in `list` the chain can still act on: its epoch's validators
+/// are on record, the proof holds against them, and that fault has not
+/// been punished.
+pub fn open_faults(state: &State, list: &[Vec<u8>]) -> Vec<Vec<u8>> {
+    list.iter()
+        .filter(|evidence| {
+            keel_consensus::fault::epoch_of(evidence)
+                .and_then(|epoch| keel_vm::modules::faults::recorded_set(state, epoch))
+                .and_then(|set| keel_consensus::fault::check(evidence, &set))
+                .is_some_and(|f| !state.faults.punished.contains(&(f.epoch, f.view, f.signer)))
+        })
+        .cloned()
+        .collect()
 }
 
 /// This binary's version, compared against executed `SoftwareUpgrade`
@@ -682,6 +723,8 @@ pub struct Shared {
     /// Chain -> (height, block time ms) of the last deposit credited, for
     /// `/v1/ready`. Node-local; rebuilt as blocks are applied.
     pub last_credit: Arc<Mutex<BTreeMap<String, (u64, u64)>>>,
+    /// Proofs of conflicting consensus votes seen by this node.
+    pub faults: Arc<Mutex<Vec<Vec<u8>>>>,
 }
 
 fn digest_of(hash: [u8; 32]) -> Digest {
@@ -750,6 +793,7 @@ impl VmMachine {
             boundaries: Arc::new(Mutex::new(boundaries)),
             dir: dir.to_path_buf(),
             last_credit: Arc::new(Mutex::new(BTreeMap::new())),
+            faults: Arc::new(Mutex::new(read_faults(dir))),
         };
         let machine = Self {
             state: shared.state.clone(),
@@ -765,6 +809,7 @@ impl VmMachine {
             boundaries: shared.boundaries.clone(),
             dir: dir.to_path_buf(),
             last_credit: shared.last_credit.clone(),
+            faults: shared.faults.clone(),
         };
         Ok((machine, shared))
     }
@@ -937,11 +982,16 @@ impl StateMachine for VmMachine {
         self.tip
     }
 
-    /// The staking module's active set, by consensus key, in power order.
-    /// Called right after an epoch's boundary block is applied, so the
-    /// current state decides the next epoch.
-    fn validators(&self, _epoch: u64) -> Option<Vec<[u8; 32]>> {
+    /// The validators of `epoch` by consensus key: the set the chain put
+    /// on record at the block that decided it, so a node that restarts in
+    /// the middle of an epoch runs it with the set the others have. An
+    /// epoch with no record (a network whose validators hold no bond)
+    /// falls back to the staking module's current set.
+    fn validators(&self, epoch: u64) -> Option<Vec<[u8; 32]>> {
         let state = self.state.lock().expect("state lock");
+        if let Some(set) = keel_vm::modules::faults::recorded_set(&state, epoch) {
+            return Some(set);
+        }
         let set: Vec<[u8; 32]> = keel_vm::modules::staking::validator_set(&state)
             .into_iter()
             .map(|(k, _)| k)
@@ -951,6 +1001,25 @@ impl StateMachine for VmMachine {
         } else {
             Some(set)
         }
+    }
+
+    /// Keep the proof until the chain has punished it. What is kept is
+    /// checked first, so a peer cannot fill the list with noise.
+    fn report_fault(&mut self, evidence: Vec<u8>) {
+        let state = self.state.lock().expect("state lock");
+        let mut list = self.faults.lock().expect("faults lock");
+        if list.contains(&evidence) {
+            return;
+        }
+        list.push(evidence);
+        let mut open = open_faults(&state, &list);
+        if open.len() > MAX_FAULTS {
+            open.truncate(MAX_FAULTS);
+        }
+        if *list != open {
+            *list = open;
+        }
+        write_faults(&self.dir, &list);
     }
 
     fn record_boundary(&mut self, epoch: u64, height: u64, digest: [u8; 32]) {

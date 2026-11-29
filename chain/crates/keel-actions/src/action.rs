@@ -315,6 +315,32 @@ pub enum Action {
     /// A client sets the public profile it is listed under: a name no
     /// other client holds, and optionally its website and a logo.
     SetClientProfile(ClientProfile),
+    /// An observer relays Bitcoin block headers to the light client. They
+    /// extend its tip, or replace its newest blocks with a branch that
+    /// carries more work. The chain checks every header itself, so this
+    /// needs no quorum: one honest relayer keeps the view current.
+    RelayBtcHeaders {
+        headers: Vec<Vec<u8>>,
+    },
+    /// An observer hands in proof that a validator signed two conflicting
+    /// consensus votes in one view. The proof is two signatures of the
+    /// validator's own consensus key, so the chain checks it alone.
+    ReportConsensusFault {
+        #[serde(deserialize_with = "crate::hexbytes::deserialize")]
+        evidence: Vec<u8>,
+    },
+    /// A jailed validator returns to the candidate set once its jail term
+    /// is over.
+    Unjail,
+    /// A bonded account answers for an observer with its own bonds
+    /// (`back: true`): what the observer is slashed for, the backer is
+    /// slashed for. This is how an observer's key can live on a server
+    /// while the bond behind it stays with a key that does not. `back:
+    /// false` ends it, once the observer no longer holds a seat.
+    BackObserver {
+        observer: Address,
+        back: bool,
+    },
 }
 
 /// How a client presents itself. The name is unique among clients; the
@@ -418,6 +444,8 @@ impl Action {
                 | Action::AnnounceLightningSweep { .. }
                 | Action::ObserveCustodyDeposit { .. }
                 | Action::ObserveRecovery(_)
+                | Action::RelayBtcHeaders { .. }
+                | Action::ReportConsensusFault { .. }
         )
     }
 
@@ -472,13 +500,17 @@ impl Action {
             | Action::ObserveOutbound(_)
             | Action::ReportNetworkFee { .. }
             | Action::Withdraw(_)
-            | Action::RegisterVault(_) => "vaults",
+            | Action::RegisterVault(_)
+            | Action::RelayBtcHeaders { .. } => "vaults",
             Action::MintStable { .. } | Action::BurnStable { .. } => "stable",
             Action::Bond(_)
             | Action::Unbond { .. }
             | Action::Delegate { .. }
             | Action::Undelegate { .. }
-            | Action::ClaimRewards => "staking",
+            | Action::ClaimRewards
+            | Action::ReportConsensusFault { .. }
+            | Action::Unjail
+            | Action::BackObserver { .. } => "staking",
             Action::Propose(_) | Action::Vote { .. } | Action::ExecuteProposal { .. } => "gov",
             Action::Attest { .. } => "attest",
             Action::SetClientFee(_)
@@ -1037,6 +1069,15 @@ pub enum ProposalKind {
     /// Bar an address from ruling any dispute, named or fallback.
     BanArbitrator {
         member: Address,
+    },
+    /// Burn `bps` of every bond `who` holds, for a fault the chain cannot
+    /// see by itself (an observer that attested what never happened, an
+    /// arbitrator that ruled against the evidence). A validator is jailed
+    /// and an observer or arbitrator loses its seat.
+    Slash {
+        who: Address,
+        bps: u32,
+        reason: String,
     },
 }
 

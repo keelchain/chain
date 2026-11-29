@@ -85,10 +85,11 @@ as a rebate. That is how the reserve rebalances without anyone moving coins
 - **Verified by a light client** (Bitcoin and Ethereum are the two
   networks with one). Each deposit observation carries the block headers
   and a Merkle proof, the chain checks proof of work, linkage and depth
-  itself, and its view of Bitcoin starts from a **checkpoint** set by
-  governance (`SetBtcCheckpoint`). A fresh chain credits nothing until
-  the first checkpoint executes; the testnet proposes a fresh one daily.
-  The checkpoint's height and age are in the box below.
+  itself, and its view of Bitcoin starts from one **checkpoint** header
+  (in the genesis, or set once by a `SetBtcCheckpoint` vote). Every later
+  header is relayed by the observers and checked by the chain, so the
+  view stays at Bitcoin's tip with no further vote. The checkpoint's
+  height and the age of the tip are in the box below.
 - **Depth.** Credited after
   <span data-param="confirmations_btc">2</span> confirmations
   (`confirmations_btc`), about twenty minutes on signet.

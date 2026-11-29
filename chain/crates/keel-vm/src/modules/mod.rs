@@ -9,9 +9,11 @@
 pub mod arbitration;
 pub mod attest;
 pub mod budgets;
+pub mod caps;
 pub mod clients;
 pub mod custody;
 pub mod disputes;
+pub mod faults;
 pub mod fees;
 pub mod gov;
 pub mod lightning;

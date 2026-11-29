@@ -503,6 +503,38 @@ fn vectors() -> Vec<(&'static str, Action)> {
                 logo: "https://acme.example/logo.png".into(),
             }),
         ),
+        (
+            "relay_btc_headers",
+            Action::RelayBtcHeaders {
+                headers: vec![vec![1u8; 80], vec![2u8; 80]],
+            },
+        ),
+        (
+            "report_consensus_fault",
+            Action::ReportConsensusFault {
+                evidence: vec![1, 2, 3, 4, 5],
+            },
+        ),
+        ("unjail", Action::Unjail),
+        (
+            "propose_slash",
+            Action::Propose(Proposal {
+                title: "Slash an observer".into(),
+                description: "It attested a deposit that never happened".into(),
+                kind: ProposalKind::Slash {
+                    who: Keypair::from_seed(9).address(),
+                    bps: 2_500,
+                    reason: "false observation".into(),
+                },
+            }),
+        ),
+        (
+            "back_observer",
+            Action::BackObserver {
+                observer: Keypair::from_seed(8).address(),
+                back: true,
+            },
+        ),
     ]
 }
 

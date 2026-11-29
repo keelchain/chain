@@ -331,6 +331,12 @@ describe('provider protocol', () => {
     expect(await h.provider.getAccount()).toBeNull();
     await h.wallet.switchNetwork('testnet');
     expect(await h.provider.getAccount()).toMatchObject({ address: VECTOR.address1, network: 'testnet' });
+    // Mainnet is listed before it is live, and cannot be switched to yet.
+    expect((await h.wallet.uiState()).networks.map((n) => n.id)).toEqual(['testnet', 'mainnet', 'devnet']);
+    const sent = h.events.length;
+    await expect(h.wallet.switchNetwork('mainnet')).rejects.toThrow(/not live yet/);
+    expect(h.events.length).toBe(sent);
+    expect((await h.wallet.uiState()).network.id).toBe('testnet');
   });
 
   it('rejects requests from non-http origins', async () => {

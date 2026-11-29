@@ -136,11 +136,17 @@ export function Settings({ state, onState }: { state: UiState; onState: (s: UiSt
         <ul className="list">
           {state.networks.map((n) => (
             <li key={n.id}>
-              <span>{n.name} <span className="muted small">chain {n.chainId}{n.rpc ? ` · ${n.rpc}` : ''}</span></span>
-              {!NETWORKS.some((b) => b.id === n.id) && <button className="mini" onClick={() => void act('removeNetwork', { id: n.id })}>Remove</button>}
+              <span>{n.name} <span className="muted small">{n.placeholder ? 'not live yet' : `chain ${n.chainId}${n.rpc ? ` · ${n.rpc}` : ''}`}</span></span>
+              <span className="row">
+                {n.id === state.network.id
+                  ? <span className="muted small" aria-current="true">In use</span>
+                  : <button className="mini" disabled={busy || n.placeholder} title={n.placeholder ? `${n.name} is not live yet` : `Switch the wallet to ${n.name}`} onClick={() => { setBusy(true); void act('switchNetwork', { id: n.id }).finally(() => setBusy(false)); }}>Use</button>}
+                {!NETWORKS.some((b) => b.id === n.id) && <button className="mini" onClick={() => void act('removeNetwork', { id: n.id })}>Remove</button>}
+              </span>
             </li>
           ))}
         </ul>
+        <p className="muted small">The wallet signs for one network at a time, and an action signed for one is refused by every other. Your address is the same on each; your balances are not. Switching tells the sites you are connected to.</p>
         <p className="muted small">Add a network you run or were given; its chain id is read from the RPC.</p>
         <div className="row"><input value={netName} placeholder="Name" onChange={(e) => setNetName(e.target.value)} /></div>
         <div className="row"><input value={netRpc} placeholder="https://host/rpc" onChange={(e) => setNetRpc(e.target.value)} /></div>

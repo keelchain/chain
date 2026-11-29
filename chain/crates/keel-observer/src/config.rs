@@ -117,6 +117,13 @@ pub struct Intervals {
     /// The recovery pass (`GET /v1/recovery?status=Open`).
     #[serde(default = "default_moves_secs")]
     pub recovery_secs: u64,
+    /// Bitcoin header relay and consensus-fault reports.
+    #[serde(default = "default_relay_secs")]
+    pub relay_secs: u64,
+}
+
+fn default_relay_secs() -> u64 {
+    30
 }
 
 fn default_moves_secs() -> u64 {
@@ -145,6 +152,7 @@ impl Default for Intervals {
             fees_secs: 300,
             moves_secs: 60,
             recovery_secs: 60,
+            relay_secs: 30,
         }
     }
 }

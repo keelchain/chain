@@ -30,6 +30,7 @@ action's JSON they are 32-element byte arrays (serde form).
 | GET | `/v1/vaults/outbounds?status=` | `{outbounds:[Outbound]}`; an outbound carries `tx_hash` (hex, 32 bytes) and `external_tx` (the id as the external chain writes it when `tx_hash` is only its hash: a Solana signature in base58, else `null`) |
 | GET | `/v1/gov/proposals` | `{proposals:[Proposal], house_operator}` |
 | GET | `/v1/gov/proposals/{id}` | Proposal |
+| GET | `/v1/consensus/faults` | `{faults:[hex]}`: proofs of conflicting consensus votes this node has seen and the chain has not punished; each is the `evidence` of a `ReportConsensusFault` |
 | GET | `/v1/staking/validators` | `{consensus:[hex keys], staked:[{consensus_key,power}], staking}` |
 | GET | `/v1/receipts/{tx_id}` | `{index, tx_id, signer, ok, error{code,message}?, events[]}` (404 until applied) |
 | GET | `/v1/clients` → `{clients:[{address, profile{name, website, logo}?, attested_accounts, open_offers, plan_active, fee}]}` | every client (exchange), named ones first |

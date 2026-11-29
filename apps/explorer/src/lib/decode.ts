@@ -88,6 +88,10 @@ export const ACTION_LABELS: Record<string, string> = {
   BuyPlan: 'Buy client plan',
   SetPlanRenewal: 'Set plan renewal',
   SetClientProfile: 'Set client profile',
+  RelayBtcHeaders: 'Relay Bitcoin headers',
+  ReportConsensusFault: 'Report a consensus fault',
+  Unjail: 'Leave jail',
+  BackObserver: 'Back an observer',
   EpochBoundary: 'Epoch boundary',
 };
 
@@ -452,6 +456,18 @@ export function decodeAction(action: DecodedAction | undefined, kindHint?: strin
       ]);
     case 'ClaimRewards':
       return view('Claim staking rewards', []);
+    case 'Unjail':
+      return view('Return a jailed validator to the candidate set', []);
+    case 'BackObserver':
+      return view(p['back'] === false ? 'Stop answering for an observer' : 'Answer for an observer with this account\'s bonds', [
+        { name: 'Observer', field: { k: 'address', value: str(p['observer']) } },
+      ]);
+    case 'RelayBtcHeaders': {
+      const n = Array.isArray(p['headers']) ? p['headers'].length : 0;
+      return view(`Relay ${n} Bitcoin block header${n === 1 ? '' : 's'}`, [{ name: 'Headers', field: { k: 'text', value: String(n) } }]);
+    }
+    case 'ReportConsensusFault':
+      return view('Hand in proof that a validator signed conflicting votes', []);
     case 'Propose':
       return view(`Propose: ${str(p['title'])}`, [
         { name: 'Title', field: { k: 'text', value: str(p['title']) } },

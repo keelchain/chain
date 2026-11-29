@@ -883,6 +883,32 @@ impl Daemon {
         Ok(())
     }
 
+    /// Keep the chain's Bitcoin light client at the tip, and hand in any
+    /// proof of conflicting consensus votes the node holds.
+    pub async fn relay_once(&self) -> anyhow::Result<()> {
+        if let Some(btc) = &self.nodes.bitcoin {
+            match crate::relay::relay_bitcoin(&self.submitter, self.rpc.as_ref(), btc.as_ref())
+                .await
+            {
+                Ok(Some(r)) => {
+                    tracing::info!(
+                        from = r.from,
+                        headers = r.headers,
+                        "bitcoin headers relayed"
+                    )
+                }
+                Ok(None) => {}
+                Err(e) => tracing::warn!(error = %e, "bitcoin header relay failed"),
+            }
+        }
+        match crate::relay::report_faults(&self.submitter, self.rpc.as_ref()).await {
+            Ok(0) => {}
+            Ok(n) => tracing::warn!(proofs = n, "consensus fault proofs handed in"),
+            Err(e) => tracing::warn!(error = %e, "consensus fault report failed"),
+        }
+        Ok(())
+    }
+
     /// Run all loops until the process is stopped.
     pub async fn run(self: Arc<Self>) -> anyhow::Result<()> {
         self.sync_once().await?;
@@ -930,6 +956,17 @@ impl Daemon {
                         tracing::warn!(error = %e, "fee pass failed");
                     }
                     tokio::time::sleep(Duration::from_secs(iv.fees_secs.max(1))).await;
+                }
+            })
+        };
+        let relay = {
+            let d = self.clone();
+            tokio::spawn(async move {
+                loop {
+                    if let Err(e) = d.relay_once().await {
+                        tracing::warn!(error = %e, "relay pass failed");
+                    }
+                    tokio::time::sleep(Duration::from_secs(iv.relay_secs.max(1))).await;
                 }
             })
         };
@@ -1004,6 +1041,7 @@ impl Daemon {
             r = deposits => r?,
             r = outbound => r?,
             r = fees => r?,
+            r = relay => r?,
             r = moves => r?,
             r = recovery => r?,
             r = lightning => r?,

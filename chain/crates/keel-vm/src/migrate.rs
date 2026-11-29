@@ -35,7 +35,7 @@ use crate::state::{Sections, State};
 use borsh::BorshDeserialize;
 
 /// Current snapshot schema.
-pub const SCHEMA: u32 = 21;
+pub const SCHEMA: u32 = 22;
 
 /// The oldest schema this build reads. It moves only when a network is
 /// restarted from genesis; on a network that is never restarted it never
@@ -48,7 +48,16 @@ pub type Step = fn(&mut Sections) -> Option<()>;
 
 /// `STEPS[i]` takes schema `BASELINE + i` to `BASELINE + i + 1`, so there
 /// are exactly `SCHEMA - BASELINE` of them.
-pub const STEPS: &[Step] = &[];
+pub const STEPS: &[Step] = &[v21_to_v22];
+
+/// Schema 22 adds three fields to `State` (`btc_tail`, `faults`,
+/// `deposit_caps`) and changes no section that existed. A snapshot without
+/// them starts all three empty: nothing is queued under the deposit cap,
+/// the header tail refills from the next relayed header, and the validator
+/// set of the running epoch goes on record at the next epoch boundary.
+fn v21_to_v22(_: &mut Sections) -> Option<()> {
+    Some(())
+}
 
 const _: () = assert!(STEPS.len() == (SCHEMA - BASELINE) as usize);
 

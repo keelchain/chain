@@ -18,8 +18,9 @@
 //! claim, so `ClaimRewards` is refused with an explanatory error.
 //!
 //! Slashing burns `bps` of the slashed address's OWN bonds (self bond,
-//! observer bond, arbitrator bond) and jails it as a validator. Delegations
-//! to a slashed validator are not slashed in this version.
+//! observer bond, arbitrator bond), including what it is in the middle of
+//! unbonding, and jails it as a validator. Delegations to a slashed
+//! validator are not slashed. When it happens is in `faults.rs`.
 
 use crate::{
     context::BlockContext,
@@ -130,6 +131,11 @@ pub fn apply(
         Action::ClaimRewards => Err(VmError::Invalid(
             "rewards are auto-distributed to deposit accounts at every epoch".into(),
         )),
+        Action::ReportConsensusFault { evidence } => super::faults::report(state, evidence),
+        Action::Unjail => super::faults::unjail(state, signer),
+        Action::BackObserver { observer, back } => {
+            super::faults::back_observer(state, signer, *observer, *back)
+        }
         _ => Err(VmError::Invalid("not a staking action".into())),
     }
 }
@@ -191,6 +197,8 @@ fn bond(
         ],
     )?;
     let epoch = state.staking.epoch;
+    // Leaving and bonding again does not end a jail term.
+    let in_jail = super::faults::in_jail(state, &signer);
     match b.role {
         Role::Validator => {
             let v = state
@@ -201,7 +209,7 @@ fn bond(
                     consensus_key: b.consensus_key.unwrap_or([0u8; 32]),
                     self_bond: 0,
                     delegated: 0,
-                    jailed: false,
+                    jailed: in_jail,
                     joined_epoch: epoch,
                 });
             if let Some(k) = b.consensus_key {
@@ -732,6 +740,45 @@ pub fn slash(state: &mut State, who: &Address, bps: u32, reason: &str) -> Amount
                     *b = b.saturating_sub(amount);
                 }
             }
+        }
+    }
+    // What the address is unbonding is still its bond until it is released.
+    let mut cuts: Vec<(u64, usize, Role, Amount)> = Vec::new();
+    for (release, entries) in &state.staking.unbonding {
+        for (i, u) in entries.iter().enumerate() {
+            if u.owner == *who && u.validator.is_none() {
+                let cut = mul_div_floor(u.amount, bps as Amount, 10_000).unwrap_or(0);
+                if cut > 0 {
+                    cuts.push((*release, i, u.role, cut));
+                }
+            }
+        }
+    }
+    for (release, i, role, cut) in cuts {
+        let ext = format!(
+            "slash:{height}:{who}:unbonding:{release}:{i}:{}",
+            state.ledger.next_seq()
+        );
+        let posted = state.ledger.post(
+            &ext,
+            TxType::Slash,
+            None,
+            None,
+            vec![
+                Record::debit(bond_key(*who, &native, role), cut),
+                Record::credit(tokens::system_key(&native, "burn"), cut),
+            ],
+        );
+        if posted.is_ok() {
+            if let Some(u) = state
+                .staking
+                .unbonding
+                .get_mut(&release)
+                .and_then(|e| e.get_mut(i))
+            {
+                u.amount = u.amount.saturating_sub(cut);
+            }
+            burned = burned.saturating_add(cut);
         }
     }
     if let Some(v) = state.staking.validators.get_mut(who) {

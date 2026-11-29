@@ -36,6 +36,12 @@ use std::collections::BTreeMap;
 pub const HEADER_BYTES: usize = 80;
 /// Headers remembered by height for inclusion checks (one retarget period).
 pub const WINDOW: u64 = 2016;
+/// How far behind the tip a competing branch may start and still replace
+/// ours when it carries more work. Deeper than any reorganisation Bitcoin
+/// has had; a deeper one needs a governance checkpoint.
+pub const REORG_DEPTH: usize = 100;
+/// Most headers one relay may carry.
+pub const MAX_RELAY_HEADERS: usize = 288;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
@@ -69,6 +75,10 @@ pub enum Error {
     UnknownBlock(String, u64),
     #[error("timestamp not after median of the last 11 blocks")]
     BadTimestamp,
+    #[error("the branch does not carry more work than the known chain")]
+    NotMoreWork,
+    #[error("more than {MAX_RELAY_HEADERS} headers in one relay")]
+    TooManyHeaders,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -358,6 +368,173 @@ impl HeaderChain {
     }
 }
 
+/// What the chain needs to remember about one recent block to be able to
+/// step back to it when a heavier branch forks there.
+#[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize)]
+pub struct TailEntry {
+    pub height: u64,
+    pub bits: u32,
+    pub time: u32,
+    pub period_start_time: u32,
+    pub work: [u8; 32],
+}
+
+/// The last [`REORG_DEPTH`] blocks of a [`HeaderChain`], oldest first. Kept
+/// beside the chain so that a relay may replace the newest blocks with a
+/// branch that has more work.
+#[derive(
+    Debug, Clone, Default, PartialEq, Eq, BorshSerialize, BorshDeserialize, Serialize, Deserialize,
+)]
+pub struct Tail {
+    pub entries: Vec<TailEntry>,
+}
+
+/// What a relay changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Relayed {
+    pub tip_height: u64,
+    /// Headers appended (0 when every header was already known).
+    pub added: u64,
+    /// Blocks of the previous branch that the new one replaced.
+    pub replaced: u64,
+}
+
+fn at_index(e: Error, i: usize) -> Error {
+    match e {
+        Error::BadPow(_) => Error::BadPow(i),
+        Error::BrokenLink(..) => Error::BrokenLink(i, i.saturating_sub(1)),
+        Error::WrongTarget { expected, got, .. } => Error::WrongTarget {
+            index: i,
+            expected,
+            got,
+        },
+        other => other,
+    }
+}
+
+impl HeaderChain {
+    fn tail_entry(&self) -> TailEntry {
+        TailEntry {
+            height: self.tip_height,
+            bits: self.tip_bits,
+            time: self.tip_time,
+            period_start_time: self.period_start_time,
+            work: self.work,
+        }
+    }
+
+    /// This chain as it was when `height` was its tip, if both the chain
+    /// and `tail` still describe that block.
+    fn rewound(&self, tail: &Tail, height: u64) -> Option<Self> {
+        let entry = tail.entries.iter().find(|e| e.height == height)?;
+        let hash = *self.recent.get(&height)?;
+        let mut times: Vec<u32> = tail
+            .entries
+            .iter()
+            .filter(|e| e.height <= height)
+            .map(|e| e.time)
+            .collect();
+        if times.len() > 11 {
+            times.drain(..times.len() - 11);
+        }
+        let mut back = self.clone();
+        back.tip_height = height;
+        back.tip_hash = hash;
+        back.tip_bits = entry.bits;
+        back.tip_time = entry.time;
+        back.period_start_time = entry.period_start_time;
+        back.work = entry.work;
+        back.recent.retain(|h, _| *h <= height);
+        back.recent_times = times;
+        Some(back)
+    }
+
+    /// Fold relayed headers into the chain. They either extend the tip, or
+    /// start at a block within [`REORG_DEPTH`] of it and carry more work
+    /// than the blocks they replace. Every header is checked as `extend`
+    /// checks it. Headers the chain already has are skipped, so two relays
+    /// of the same blocks do not conflict. All-or-nothing.
+    pub fn relay(&mut self, tail: &mut Tail, headers: &[Vec<u8>]) -> Result<Relayed, Error> {
+        if headers.len() > MAX_RELAY_HEADERS {
+            return Err(Error::TooManyHeaders);
+        }
+        let decoded = decode_headers(headers)?;
+        let known = decoded
+            .iter()
+            .take_while(|h| self.height_of(&h.block_hash().to_byte_array()).is_some())
+            .count();
+        if known == decoded.len() {
+            return Ok(Relayed {
+                tip_height: self.tip_height,
+                added: 0,
+                replaced: 0,
+            });
+        }
+        // A chain that moved without its tail (a fresh checkpoint) starts a
+        // new tail at its tip.
+        let mut next_tail = tail.clone();
+        if next_tail.entries.last().map(|e| e.height) != Some(self.tip_height) {
+            next_tail.entries = vec![self.tail_entry()];
+        }
+        let parent = decoded[known].prev_blockhash.to_byte_array();
+        let mut next = if parent == self.tip_hash {
+            self.clone()
+        } else {
+            let fork = self.height_of(&parent).ok_or(Error::DoesNotExtendTip)?;
+            let back = self
+                .rewound(&next_tail, fork)
+                .ok_or(Error::DoesNotExtendTip)?;
+            next_tail.entries.retain(|e| e.height <= fork);
+            back
+        };
+        let replaced = self.tip_height - next.tip_height;
+        for (i, header) in headers.iter().enumerate().skip(known) {
+            next.extend(std::slice::from_ref(header))
+                .map_err(|e| match e {
+                    Error::DoesNotExtendTip if i > known => Error::BrokenLink(i, i - 1),
+                    other => at_index(other, i),
+                })?;
+            next_tail.entries.push(next.tail_entry());
+        }
+        if replaced > 0 && Work::from_le_bytes(next.work) <= Work::from_le_bytes(self.work) {
+            return Err(Error::NotMoreWork);
+        }
+        if next_tail.entries.len() > REORG_DEPTH {
+            let extra = next_tail.entries.len() - REORG_DEPTH;
+            next_tail.entries.drain(..extra);
+        }
+        let added = (decoded.len() - known) as u64;
+        *self = next;
+        *tail = next_tail;
+        Ok(Relayed {
+            tip_height: self.tip_height,
+            added,
+            replaced,
+        })
+    }
+
+    /// [`HeaderChain::verify_deposit`], keeping `tail` in step with the
+    /// headers the proof folds in.
+    pub fn verify_deposit_with(
+        &mut self,
+        tail: &mut Tail,
+        headers: &[Vec<u8>],
+        merkle_proof: &[u8],
+        tx_index: u32,
+        txid: [u8; 32],
+        required_depth: u32,
+    ) -> Result<VerifiedBtc, Error> {
+        let decoded = decode_headers(headers)?;
+        if let Some(pos) = decoded
+            .iter()
+            .position(|h| h.prev_blockhash.to_byte_array() == self.tip_hash)
+        {
+            let _ = self.relay(tail, &headers[pos..]);
+        }
+        self.verify_deposit(headers, merkle_proof, tx_index, txid, required_depth)
+    }
+}
+
 /// Serialize a header (helper for observers and tests).
 pub fn encode_header(h: &Header) -> Vec<u8> {
     serialize(h)
@@ -556,6 +733,130 @@ mod tests {
         // Work accumulates.
         assert_ne!(hc.work, [0u8; 32]);
         assert_eq!(hc.recent.len(), 7);
+    }
+
+    /// `n` headers on top of `prev`, told apart from another branch by `salt`.
+    fn branch(prev: &Header, n: usize, salt: u8) -> Vec<Header> {
+        let mut out: Vec<Header> = Vec::new();
+        for i in 0..n {
+            let p = out.last().copied().unwrap_or(*prev);
+            let mr = TxMerkleNode::from_byte_array(
+                sha256d::Hash::hash(&[salt, i as u8]).to_byte_array(),
+            );
+            out.push(mine(&p, mr, p.time + 600));
+        }
+        out
+    }
+
+    fn enc(hs: &[Header]) -> Vec<Vec<u8>> {
+        hs.iter().map(encode_header).collect()
+    }
+
+    #[test]
+    fn relay_extends_skips_known_and_follows_the_heavier_branch() {
+        let genesis = genesis_block(Network::Regtest).header;
+        let mut hc = HeaderChain::from_checkpoint(
+            Network::Regtest,
+            0,
+            &encode_header(&genesis),
+            genesis.time,
+        )
+        .unwrap();
+        let mut tail = Tail::default();
+        let main = branch(&genesis, 20, 1);
+        let r = hc.relay(&mut tail, &enc(&main[..12])).unwrap();
+        assert_eq!((r.tip_height, r.added, r.replaced), (12, 12, 0));
+        // The same headers again, then an overlap: known ones are skipped.
+        let r = hc.relay(&mut tail, &enc(&main[..12])).unwrap();
+        assert_eq!((r.tip_height, r.added), (12, 0));
+        let r = hc.relay(&mut tail, &enc(&main[8..20])).unwrap();
+        assert_eq!((r.tip_height, r.added, r.replaced), (20, 8, 0));
+        assert_eq!(tail.entries.len(), 21);
+        assert_eq!(tail.entries.last().unwrap().height, 20);
+
+        // A branch from block 17 that is no longer than ours is refused and
+        // changes nothing.
+        let side = branch(&main[16], 3, 2);
+        let before = (hc.clone(), tail.clone());
+        assert_eq!(hc.relay(&mut tail, &enc(&side)), Err(Error::NotMoreWork));
+        assert_eq!((hc.clone(), tail.clone()), before);
+        // One block longer: it replaces blocks 18 to 20.
+        let side = branch(&main[16], 4, 2);
+        let r = hc.relay(&mut tail, &enc(&side)).unwrap();
+        assert_eq!((r.tip_height, r.added, r.replaced), (21, 4, 3));
+        assert_eq!(hc.tip_hash, side[3].block_hash().to_byte_array());
+        assert!(hc.contains(17, &main[16].block_hash().to_byte_array()));
+        assert!(!hc.contains(18, &main[17].block_hash().to_byte_array()));
+        assert!(hc.contains(18, &side[0].block_hash().to_byte_array()));
+        // The result is the chain a node that only ever saw the winning
+        // branch would hold.
+        let mut straight = HeaderChain::from_checkpoint(
+            Network::Regtest,
+            0,
+            &encode_header(&genesis),
+            genesis.time,
+        )
+        .unwrap();
+        let mut straight_tail = Tail::default();
+        straight
+            .relay(&mut straight_tail, &enc(&main[..17]))
+            .unwrap();
+        straight.relay(&mut straight_tail, &enc(&side)).unwrap();
+        assert_eq!(hc, straight);
+        assert_eq!(tail, straight_tail);
+
+        // A branch from a block the chain never had, a broken list and a
+        // tampered header are refused.
+        let stranger = branch(&mine(&genesis, TxMerkleNode::all_zeros(), 5), 2, 3);
+        assert_eq!(
+            hc.relay(&mut tail, &enc(&stranger)),
+            Err(Error::DoesNotExtendTip)
+        );
+        let more = branch(&side[3], 3, 4);
+        let mut gap = enc(&more);
+        gap.remove(1);
+        assert_eq!(hc.relay(&mut tail, &gap), Err(Error::BrokenLink(1, 0)));
+        let mut bad = enc(&more);
+        bad[2][72] ^= 0x01; // the target field
+        assert!(matches!(
+            hc.relay(&mut tail, &bad),
+            Err(Error::WrongTarget { index: 2, .. })
+        ));
+        assert_eq!(hc.tip_height, 21);
+        assert_eq!(
+            hc.relay(
+                &mut tail,
+                &vec![enc(&more)[0].clone(); MAX_RELAY_HEADERS + 1]
+            ),
+            Err(Error::TooManyHeaders)
+        );
+    }
+
+    #[test]
+    fn relay_keeps_a_bounded_tail_and_refuses_a_fork_below_it() {
+        let genesis = genesis_block(Network::Regtest).header;
+        let mut hc = HeaderChain::from_checkpoint(
+            Network::Regtest,
+            0,
+            &encode_header(&genesis),
+            genesis.time,
+        )
+        .unwrap();
+        let mut tail = Tail::default();
+        let main = branch(&genesis, REORG_DEPTH + 30, 1);
+        hc.relay(&mut tail, &enc(&main)).unwrap();
+        assert_eq!(tail.entries.len(), REORG_DEPTH);
+        // Forking at block 10 is below the tail, however long the branch.
+        let deep = branch(&main[9], REORG_DEPTH + 40, 2);
+        assert_eq!(
+            hc.relay(&mut tail, &enc(&deep)),
+            Err(Error::DoesNotExtendTip)
+        );
+        // A deposit proof that brings new headers keeps the tail in step.
+        let more = branch(main.last().unwrap(), 2, 5);
+        let _ = hc.verify_deposit_with(&mut tail, &enc(&more), &[], 0, [0; 32], 0);
+        assert_eq!(hc.tip_height, (REORG_DEPTH + 32) as u64);
+        assert_eq!(tail.entries.last().unwrap().height, hc.tip_height);
     }
 
     #[test]

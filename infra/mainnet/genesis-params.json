@@ -1,0 +1,19 @@
+{
+  "_comment": "What mainnet starts with where it differs from the defaults in chain/crates/keel-vm/src/params.rs. Applied by the deploy when KEEL_EXTERNAL_NETWORK is mainnet. Every value here can be changed afterwards by a vote. Block counts are at the idle pace of one block every five seconds; under sustained load blocks come up to ten times faster, so each count is sized to stay long enough then too.",
+
+  "_governance": "Seven days to vote and two days before a passed proposal takes effect (at least 16 hours and 4.8 hours under full load). The floors a vote can never go below are one day and four hours.",
+  "voting_period_blocks": 120960,
+  "timelock_blocks": 34560,
+
+  "_staking": "A bond takes 21 days to come back. That is longer than a slash vote takes from proposal to execution (nine days), so nobody can unbond their way out of one.",
+  "unbonding_blocks": 362880,
+
+  "_deposits": "Bitcoin is credited after three confirmations. Each network credits at most 250,000 USD a day until a vote raises it: a launch guard against a fault in the bridge, not a limit on what the network is for.",
+  "confirmations_btc": 3,
+  "deposit_daily_cap_usd_micro": 250000000000,
+
+  "_lightning": "A Lightning node's coins are hot by nature. Each observer's pool holds at most 0.05 BTC, and one payment at most 0.01 BTC.",
+  "lightning_pool_cap_sats": 5000000,
+  "lightning_max_deposit_sats": 1000000,
+  "lightning_max_withdraw_sats": 1000000
+}

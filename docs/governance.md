@@ -192,8 +192,9 @@ rotation, billed like usage; `recovery.fee_keel` (0) per recovery request.
 | `max_validators` | 100 | Size of the validator set. |
 | `epoch_length_blocks` | 10,000 | Validator-set and vault epoch length. |
 | `observer_reward_bps` | 2,500 | Share of validator rewards paid to observers before stake weighting. |
-| `slash_double_sign_bps` | 500 | Slash for a double sign (routine exists, not yet called). |
-| `slash_false_observation_bps` | 10,000 | Slash for a false observation (same). |
+| `slash_double_sign_bps` | 500 | Share of a validator's own bonds burned for two conflicting consensus votes in one view. It is also jailed for a week of blocks. |
+| `faults.jail_blocks` | 120,960 | Blocks a validator stays jailed after a proven double vote; between 17,280 and 6,307,200. A change applies to faults punished from then on. |
+| `slash_false_observation_bps` | 10,000 | Share of an observer's bonds, and of its backer's, burned when it attests one deposit two ways or against the quorum. It also loses its seat. |
 
 ## The dollar: conversion and rebalancing
 
@@ -237,7 +238,7 @@ vote as to any other.
 | `confirmations_btc` | 2 | Bitcoin confirmations before a deposit credits. |
 | `confirmations_eth` | 12 | Ethereum and BSC confirmations. |
 | `confirmations_tron` | 19 | Tron confirmations; Solana observers report finalized only. |
-| `deposit_daily_cap_usd_micro` | 0 (none) | Per-chain daily credit cap (not yet enforced). |
+| `deposit_daily_cap_usd_micro` | 0 (none) | The most each network credits per UTC day, in USD. A deposit past it is not refused: it is credited on hold and released in arrival order as room appears, at the latest when the day turns. One deposit larger than the whole cap is released alone on a later day. Mainnet starts at $250,000. |
 | `large_deposit_usd_micro` | 50,000,000,000 ($50,000) | Deposits above this become spendable only after the delay below. |
 | `large_deposit_delay_blocks` | 600 | That delay. |
 | `outbound_batch_interval_blocks` | 20 | Blocks between outbound batches per chain. |
@@ -265,7 +266,14 @@ the height at which nodes not running it halt); set the arbitrator,
 attester or observer sets, with the observer threshold; set a stablecoin
 basket entry and its cap; pause a module until a height; bind a token
 contract to an asset; set the Bitcoin or Ethereum light-client checkpoint;
-ban an arbitrator; or carry text only.
+ban an arbitrator; slash a bond (`Slash`: an address, a share from 1 to
+10000 basis points and a reason; a validator is also jailed, an observer
+or arbitrator loses its seat); or carry text only.
+
+The Bitcoin checkpoint is set once, in the genesis or by one vote. After
+that the observers relay every new block header and the chain checks each
+one's proof of work, so no vote keeps it current. A second checkpoint
+vote is only for a Bitcoin reorganisation deeper than 100 blocks.
 
 A pause names one module (`markets`, `market_p2p`, `custody`, `vaults` and
 so on; the explorer's form lists them all). Governance itself cannot be

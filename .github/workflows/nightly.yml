@@ -1,7 +1,8 @@
 name: Nightly
 
 # The slow checks: threshold custody with the signing policy across three
-# signer daemons, the VM throughput floor, and the consensus chaos cases.
+# signer daemons (with the Bitcoin header relay and a reorganisation), a
+# Lightning deposit and withdrawal through two LND nodes, the VM throughput floor, and the consensus chaos cases.
 on:
   schedule:
     - cron: "17 3 * * *"
@@ -38,6 +39,49 @@ jobs:
       - name: Logs on failure
         if: failure()
         run: tail -n 80 /tmp/keel-tss-e2e/*.log /tmp/keel-tss-e2e/tss/*.log /tmp/keel-tss-e2e/observers/*.log 2>/dev/null || true
+
+  lightning-e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.98.1"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: chain
+          key: e2e-release
+      - name: Build release binaries
+        working-directory: chain
+        run: cargo build --release --locked -p keel-node -p keel-cli -p keel-observer
+      - name: Cache Bitcoin Core
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/bin
+          key: bitcoin-core-${{ runner.os }}-v1
+      # The same install a host runs: the release manifest must carry the
+      # maintainer's signature and the archive must match the manifest.
+      - name: Install LND, checking who signed the release
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          LND_BIN_DIR="$HOME/.local/bin" LND_SUDO= infra/testnet/lightning.sh install
+      - name: A release pinned to another key is refused
+        run: |
+          if LND_SIGNER_FPR=0000000000000000000000000000000000000000 infra/testnet/lightning.sh verify-release; then
+            echo "::error::a manifest was accepted under a key that did not sign it"; exit 1
+          fi
+      - name: Custody stack (left running for the Lightning run)
+        env:
+          NO_BUILD: "1"
+          KEEP: "1"
+          DEVNET_IDLE_MS: "1000"
+        run: infra/dev/custody-e2e.sh
+      - name: Lightning deposit and withdrawal e2e
+        run: infra/dev/lightning-e2e.sh
+      - name: Logs on failure
+        if: failure()
+        run: tail -n 80 /tmp/keel-custody/*.log /tmp/keel-custody/observers/*.log /tmp/keel-custody/lnd-*/lnd.log 2>/dev/null || true
 
   client-vault-e2e:
     runs-on: ubuntu-24.04

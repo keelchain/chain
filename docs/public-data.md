@@ -224,6 +224,18 @@ A custodial exchange also posts its vault:
 | Rotations | yes | A pending rotation to a new key, and retired generations. |
 | Deposit screening | yes | Whether deposits to your users land on hold. |
 
+## What validators and observers post
+
+Running the network is public too. None of this concerns a user.
+
+| What | Posted | Details |
+|---|---|---|
+| A bond, an unbonding, a delegation | yes | The account, the role and the amount. |
+| A slash | yes | The account, the amount burned and the reason: conflicting consensus votes, a deposit attested two ways or against the quorum, or the reason a `Slash` proposal gave. |
+| A consensus fault | yes | The validator, the epoch and view of the two conflicting votes, and the height its jail term ends at. The two signed votes are in the action that reported them. |
+| Backing an observer | yes | The observer and the bonded account that answers for it. |
+| Bitcoin block headers | yes | Each relayed header, the height and hash of the tip the chain then holds, and how many blocks a reorganisation replaced. They are Bitcoin's own public data. |
+
 ## What is never posted, on any path
 
 - A person's name, email, phone number, address or date of birth.

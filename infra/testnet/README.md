@@ -64,6 +64,8 @@ Variables:
 | `KEEL_LIGHTNING` | optional; `1` runs a Lightning node (LND) on host 0 beside the observer: `lightning.sh` installs it, creates its wallet (test networks only; on mainnet the wallet is created by hand), and the observer registers the node on the chain and serves deposit invoices at `/ln/`. A node that is not ready never fails the deploy. Channels are opened by hand: see "Lightning" below |
 | `KEEL_INDEXER_RETAIN_DAYS` | optional; days of history the read API keeps in its database. Older ranges are written as compressed files under `/var/lib/keelchain/archive`, served at `/archive/` and listed by `GET /api/v1/archive`. 0 or unset keeps everything (`docs/storage.md`) |
 | `KEEL_OPERATING_FLOAT` | the KEEL, in orcas, each host's operating account starts with (default 1,000,000 KEEL on a test network). Required on mainnet, where it is a stated number: it comes out of the community share and circulates from the first block |
+| `KEEL_BTC_CHECKPOINT` | the Bitcoin header the light client starts from, as one line of JSON: the output of `infra/mainnet/btc-checkpoint.sh` run against a Bitcoin node you trust. It goes into the genesis, so it takes effect with a reset. Required on mainnet; on a test network without it the deploy proposes a checkpoint once |
+| `KEEL_GENESIS_PARAMS` | the file of starting parameters. Default: `infra/mainnet/genesis-params.json` on mainnet, `infra/testnet/genesis-params.json` otherwise |
 | `KEEL_NODE_EXTRA_ARGS` | optional extra `keel-node` flags on every host, e.g. `--extra-peers <follower key>` For disk: `--retain-blocks <n>` on validators, `--compress-after-blocks <n>` on an archive node (`docs/storage.md`) |
 | `BITCOIN_RPC_URL`, `BITCOIN_RPC_USER`, `BITCOIN_WALLET` | `http://127.0.0.1:38332` (host 0), `keel`, `keel-vault-watch` (suffixed with the host index) |
 | `INDEXER_PG_CONTAINER` | the Postgres container the indexer database lives in (recreated on reset) |
@@ -108,11 +110,15 @@ observer accounts as signers, and proposes the first Bitcoin checkpoint. In
 `local` mode the deploy registers the vaults itself with the development
 signer.
 
-Bitcoin checkpoints go through governance: host 0 proposes daily
-(`keel-btc-checkpoint.timer`), every host votes for proposals whose header
-matches its own view of Bitcoin (`keel-vote.timer`, every ten minutes), and
-host 0 executes after the timelock. Two of three validators
-carry a proposal.
+The Bitcoin light client starts from one checkpoint. With
+`KEEL_BTC_CHECKPOINT` set (the output of `infra/mainnet/btc-checkpoint.sh`)
+the genesis carries it. Without it, host 0 proposes it once on a fresh
+test network (`keel-btc-checkpoint.service`), every host votes for a
+proposal whose header matches its own view of Bitcoin (`keel-vote.timer`,
+every ten minutes), and host 0 executes after the timelock. Either way
+nothing proposes a checkpoint again: every observer relays new Bitcoin
+headers to the chain (`relay_secs` in `observer.toml`, 30 seconds by
+default), and the chain checks them by their proof of work.
 
 ## Lightning
 

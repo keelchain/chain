@@ -300,12 +300,15 @@ What stays impossible: coins sent to a Bitcoin address on another chain
 
 - A vault is registered for the chain (`/v1/vaults/BTC` is not null). The
   deploy registers the BTC, TRON, BSC and SOL vaults on a fresh testnet.
-- For Bitcoin, a **checkpoint** exists: deposits are verified by a light
-  client from a governance-set header, so a brand-new chain credits nothing
-  until the first `SetBtcCheckpoint` proposal executes. The deploy proposes
-  one right after bootstrapping (about six minutes of voting and timelock) and
-  a timer proposes a fresh one daily. `/v1/vaults/BTC` shows the checkpoint
-  height.
+- For Bitcoin, a **checkpoint** exists and the header chain is current:
+  deposits are verified by a light client that starts from one trusted
+  header. A network whose genesis carries that header credits from its
+  first block; one without it credits nothing until a `SetBtcCheckpoint`
+  proposal executes (the testnet deploy proposes it right after
+  bootstrapping). From then on the observers relay every new header
+  (`RelayBtcHeaders`) and the chain checks each one itself, following the
+  branch with the most work through a reorganisation. `/v1/ready/BTC`
+  shows the checkpoint, the tip the chain knows and its age.
 - An observer is running with access to a Bitcoin node, TronGrid, a BNB
   Smart Chain RPC and a Solana RPC; it builds the deposit observations and,
   with the quorum, signs payouts.

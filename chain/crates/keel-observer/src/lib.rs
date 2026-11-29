@@ -3,7 +3,8 @@
 //! Loops: [`daemon`] wires them; [`deposits`] scans the external chains
 //! and submits `ObserveDeposit`; [`outbound`] builds, signs (through the
 //! TSS daemon), broadcasts and confirms withdrawals; [`fees`] reports
-//! network fee rates. Node access is behind traits in [`chains`] and
+//! network fee rates; [`relay`] keeps the chain's Bitcoin light client at
+//! the tip and hands in proofs of conflicting consensus votes. Node access is behind traits in [`chains`] and
 //! [`rpc`] with fixture mocks for tests.
 //!
 //! This crate runs above the VM: tokio, `HashMap` and the wall clock are
@@ -22,6 +23,7 @@ pub mod lightning;
 pub mod moves;
 pub mod outbound;
 pub mod recovery;
+pub mod relay;
 pub mod rpc;
 pub mod state;
 pub mod tss;

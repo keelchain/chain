@@ -80,6 +80,8 @@ export const ACTION_LABELS: Record<string, string> = {
   BuyPlan: 'Buy client plan',
   SetPlanRenewal: 'Set plan renewal',
   SetClientProfile: 'Set client profile',
+  Unjail: 'Leave jail',
+  BackObserver: 'Back an observer',
   RegisterCustodyVault: 'Register custody vault',
   RequestCustodyAddress: 'Request custody address',
   WithdrawCustody: 'Withdraw from custody',
@@ -319,6 +321,12 @@ export function decodeAction(action: unknown): DecodedAction {
       ]);
     case 'ClaimRewards':
       return view('Claim staking rewards', []);
+    case 'Unjail':
+      return view('Return your jailed validator to the candidate set', []);
+    case 'BackObserver':
+      return view(p['back'] === false ? 'Stop answering for an observer' : 'Answer for an observer with your bonds: if it is slashed, so are you', [
+        { name: 'Observer', field: { k: 'address', value: str(p['observer']) } },
+      ]);
     case 'Vote': {
       const choice = str(p['choice']);
       const tone = choice === 'Yes' ? 'good' : choice === 'Abstain' ? 'neutral' : choice === 'Veto' ? 'bad' : 'warn';

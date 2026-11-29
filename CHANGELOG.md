@@ -5,6 +5,50 @@ Dates are UTC.
 
 ## Unreleased
 
+- **What was missing for mainnet** (2026-11-29). Takes effect with a
+  reset: the snapshot schema is 22 and the genesis gains fields.
+  - *Slashing is live.* A validator proven to have signed two conflicting
+    consensus votes in one view loses `slash_double_sign_bps` of its bonds
+    and is jailed for a week of blocks; nodes keep the proofs they see
+    (`GET /v1/consensus/faults`) and observers hand them in. An observer
+    that attests one deposit two ways, or against the quorum that credited
+    it, loses `slash_false_observation_bps` and its seat. A `Slash`
+    proposal covers what the chain cannot see. A slash reaches what is
+    being unbonded. New actions `ReportConsensusFault`, `Unjail`
+    (`keel send stake unjail`) and `BackObserver`, by which a bonded
+    account whose key is kept offline answers for an observer whose key
+    is on a server.
+  - *No more checkpoint votes.* The Bitcoin light client starts from one
+    header, in the genesis (`KEEL_BTC_CHECKPOINT`,
+    `infra/mainnet/btc-checkpoint.sh`) or voted once. Observers relay every
+    later header (`RelayBtcHeaders`); the chain checks proof of work,
+    target and linkage, and follows the branch with more work through a
+    reorganisation up to 100 blocks deep. The daily checkpoint timer is
+    gone.
+  - *The validator set of each epoch is recorded on the chain* at the
+    block that decides it. A node that restarts in the middle of an epoch
+    now runs it with the set the others have; before, it read the current
+    bonds and could disagree after someone bonded.
+  - *The daily deposit cap is enforced* (`deposit_daily_cap_usd_micro`
+    was a parameter nothing read). Past it a deposit is credited on hold
+    and released in arrival order as room appears; none is refused.
+  - *Mainnet starts from its own parameters*
+    (`infra/mainnet/genesis-params.json`): seven days to vote, two days of
+    timelock, 21 days to unbond, three Bitcoin confirmations, a daily
+    deposit cap per network and a small Lightning pool. Every number in
+    that file, and the jail term (`faults.jail_blocks`), is changed by a
+    `ParamChange` vote.
+  - *LND is installed only if its release is signed* by the maintainer
+    whose key fingerprint is pinned in `infra/testnet/lightning.sh`
+    (`lightning.sh verify-release` prints the verdict). The Lightning
+    deposit and withdrawal run is in the nightly tests.
+  - Keel Wallet 1.8.1 encodes the new actions and the `Slash` proposal,
+    and has the network switch in Settings. Mainnet is listed there and
+    cannot be selected until it is live.
+- Launch keys: each signer host now has its own passphrase for its share
+  of the vault key, where one was shared by all, and a mainnet genesis
+  states its threshold and refuses one that needs every host (2 of 3, 3 of
+  4) (2026-11-29).
 - **Disk that does not grow for ever** (2026-11-29).
   - *Node.* `--compress-after-blocks <n>` compresses history older than
     `n` blocks in place; blocks and receipts read the same. With

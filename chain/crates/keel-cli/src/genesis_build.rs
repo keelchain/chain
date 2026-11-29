@@ -49,6 +49,17 @@ pub struct Args {
     /// JSON object of `Params` overrides; `budget` merges field by field.
     #[arg(long)]
     pub params_json: Option<PathBuf>,
+    /// `<observer>:<account>`: the bonded account that answers for an
+    /// observer. What the observer is slashed for, that account is
+    /// slashed for. Repeatable.
+    #[arg(long = "back")]
+    pub backers: Vec<String>,
+    /// A JSON file holding the Bitcoin header the light client starts
+    /// from: `{"network","height","header","period_start_time"}`, as
+    /// `infra/mainnet/btc-checkpoint.sh` writes it. With it deposits are
+    /// credited from the first block and no checkpoint vote is needed.
+    #[arg(long)]
+    pub btc_checkpoint: Option<PathBuf>,
     /// The KEEL allocation issued at genesis: `default` for the tokenomics
     /// split (25% treasury, 15% team, 10% liquidity issued; community and
     /// validators minted over time), or a JSON file of
@@ -182,6 +193,29 @@ pub fn build(args: &Args, chain_id: u32) -> anyhow::Result<Genesis> {
             "--fund names unknown asset {}",
             a.asset.as_str()
         );
+    }
+    for s in &args.backers {
+        let (observer, account) = s
+            .split_once(':')
+            .ok_or_else(|| anyhow!("--back must be <observer>:<account>, got {s:?}"))?;
+        let observer = address(observer, "backed observer")?;
+        anyhow::ensure!(
+            g.observers.contains(&observer),
+            "--back names {observer}, which is not an observer"
+        );
+        g.observer_backers
+            .push((observer, address(account, "backing account")?));
+    }
+    if let Some(p) = &args.btc_checkpoint {
+        let text = std::fs::read_to_string(p).with_context(|| format!("read {}", p.display()))?;
+        let cp: keel_actions::BtcCheckpoint = serde_json::from_str(&text)
+            .with_context(|| format!("{}: not a checkpoint", p.display()))?;
+        // The same check the chain makes: a header that fails its own
+        // proof of work would stop the genesis from building on every node.
+        let mut probe = keel_vm::State::default();
+        keel_vm::modules::vaults::apply_btc_checkpoint(&mut probe, &cp)
+            .map_err(|e| anyhow!("{}: {e:?}", p.display()))?;
+        g.btc_checkpoint = Some(cp);
     }
     if let Some(p) = &args.params_json {
         let text = std::fs::read_to_string(p).with_context(|| format!("read {}", p.display()))?;
@@ -358,11 +392,89 @@ mod tests {
                 5_000_000_000_000u64
             )],
             params_json: None,
+            backers: Vec::new(),
+            btc_checkpoint: None,
             allocation: None,
             team: Vec::new(),
             out: None,
             supply_out: None,
         }
+    }
+
+    /// The file mainnet starts from parses, names only real parameters and
+    /// respects everything a vote would be held to.
+    #[test]
+    fn the_mainnet_parameter_file_is_valid_and_above_every_floor() {
+        let text = include_str!("../../../../infra/mainnet/genesis-params.json");
+        let overrides: serde_json::Value = serde_json::from_str(text).unwrap();
+        let d = Params::default();
+        let p = merge_params(&d, &overrides).unwrap();
+        assert!(p.voting_period_blocks >= Params::MIN_VOTING_PERIOD_BLOCKS * 3);
+        assert!(p.timelock_blocks >= Params::MIN_TIMELOCK_BLOCKS * 3);
+        assert!(p.governance_timing_ok(&d));
+        // A bond outlasts a slash vote, and the record of an epoch's
+        // validators outlasts nothing a validator could wait out.
+        assert!(p.unbonding_blocks > p.voting_period_blocks + p.timelock_blocks);
+        assert!(p.unbonding_blocks > p.epoch_length_blocks * keel_vm::modules::faults::SETS_KEPT);
+        assert!(p.confirmations_btc >= 3);
+        assert!(p.deposit_daily_cap_usd_micro > 0);
+        assert!(p.lightning_max_deposit_sats <= p.lightning_pool_cap_sats);
+        assert_eq!(p.budget.base, 0, "no free actions on mainnet");
+        // Every number the file sets is one a vote can change afterwards.
+        let mut state = keel_vm::State {
+            params: p.clone(),
+            ..Default::default()
+        };
+        for (key, value) in overrides.as_object().unwrap() {
+            if key.starts_with('_') {
+                continue;
+            }
+            let now = value.as_u64().unwrap() as u128;
+            keel_vm::modules::gov::change_param(&mut state, key, now + 1)
+                .unwrap_or_else(|e| panic!("{key} cannot be changed by a vote: {e:?}"));
+            assert_eq!(state.params.get(key), Some(now + 1), "{key}");
+        }
+    }
+
+    #[test]
+    fn backers_and_the_bitcoin_checkpoint_reach_the_genesis() {
+        let mut a = args();
+        let observer = Keypair::from_seed(2).address();
+        let account = Keypair::from_seed(40).address();
+        a.backers = vec![format!("{}:{}", observer.to_hex(), account.to_hex())];
+        // The regtest genesis header: a real header that passes its own
+        // proof of work.
+        let header = "0100000000000000000000000000000000000000000000000000000000000000000000003ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4adae5494dffff7f2002000000";
+        let dir = std::env::temp_dir().join(format!("keel-genesis-cp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("checkpoint.json");
+        std::fs::write(
+            &file,
+            format!(
+                r#"{{"network":3,"height":0,"header":"{header}","period_start_time":1296688602}}"#
+            ),
+        )
+        .unwrap();
+        a.btc_checkpoint = Some(file.clone());
+        let state = build(&a, 3).unwrap().build();
+        assert_eq!(state.faults.backers.get(&observer), Some(&account));
+        let chain = state.vaults.btc_chain.unwrap();
+        assert_eq!((chain.checkpoint_height, chain.tip_height), (0, 0));
+        // Backing an address that is not an observer, or a header that is
+        // not a header, stops the build.
+        let mut bad = args();
+        bad.backers = vec![format!("{}:{}", account.to_hex(), account.to_hex())];
+        assert!(build(&bad, 3).is_err());
+        std::fs::write(
+            &file,
+            format!(
+                r#"{{"network":3,"height":0,"header":"{}","period_start_time":1}}"#,
+                &header[2..]
+            ),
+        )
+        .unwrap();
+        assert!(build(&a, 3).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

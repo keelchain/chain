@@ -199,6 +199,8 @@ jobs:
           KEEL_ALLOCATION: ${{ vars.KEEL_ALLOCATION }}
           KEEL_TEAM_GRANTS: ${{ vars.KEEL_TEAM_GRANTS }}
           KEEL_OPERATING_FLOAT: ${{ vars.KEEL_OPERATING_FLOAT }}
+          KEEL_BTC_CHECKPOINT: ${{ vars.KEEL_BTC_CHECKPOINT }}
+          KEEL_GENESIS_PARAMS: ${{ vars.KEEL_GENESIS_PARAMS }}
           KEEL_VALIDATOR_BOND: ${{ vars.KEEL_VALIDATOR_BOND || '100000000000' }}
         run: |
           chmod +x bin/*

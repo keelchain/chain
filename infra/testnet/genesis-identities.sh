@@ -27,13 +27,17 @@
 # bin/keel-node. Optional: KEEL_OBSERVER_THRESHOLD, KEEL_ATTESTER,
 # KEEL_ARBITRATOR, KEEL_GENESIS_FUNDS, KEEL_ALLOCATION, KEEL_TEAM_GRANTS,
 # KEEL_OPERATING_FLOAT (required on mainnet),
-# KEEL_GENESIS_PARAMS (default infra/testnet/genesis-params.json).
+# KEEL_BTC_CHECKPOINT (required on mainnet: the Bitcoin header the light
+# client starts from, as infra/mainnet/btc-checkpoint.sh prints it),
+# KEEL_GENESIS_PARAMS (default infra/mainnet/genesis-params.json on
+# mainnet, infra/testnet/genesis-params.json otherwise).
 set -euo pipefail
 umask 077
 BIN=${KEEL_BIN:-bin}
 OUT=${KEEL_RELEASE:-release}
-PARAMS=${KEEL_GENESIS_PARAMS:-infra/testnet/genesis-params.json}
 EXT=${KEEL_EXTERNAL_NETWORK:-signet}
+if [ "$EXT" = mainnet ]; then PARAMS=${KEEL_GENESIS_PARAMS:-infra/mainnet/genesis-params.json}
+else PARAMS=${KEEL_GENESIS_PARAMS:-infra/testnet/genesis-params.json}; fi
 fail() { echo "::error::$*"; exit 1; }
 hex64() { case "$1" in *[!0-9a-fA-F]*) return 1;; esac; [ "${#1}" = 64 ]; }
 mkdir -p "$OUT"
@@ -48,6 +52,12 @@ if [ "$EXT" = mainnet ]; then
   # validators. With fewer than three hosts every one of those is one.
   [ "$NHOSTS" -ge 3 ] || fail "mainnet needs at least 3 hosts, so that no single host can sign for the vault, credit a deposit or decide a block; DEPLOY_HOSTS has $NHOSTS"
   [ -z "${KEEL_OBSERVER_THRESHOLD:-}" ] || [ "$KEEL_OBSERVER_THRESHOLD" -ge 2 ] || fail "mainnet: KEEL_OBSERVER_THRESHOLD must be at least 2"
+  # The same number is how many signers must take part in a vault payout
+  # (the deploy gives it to the ceremony). Two of three by default: one
+  # host can be lost or compromised, and no single host can pay out.
+  T=${KEEL_OBSERVER_THRESHOLD:-$(( (NHOSTS * 2 + 2) / 3 ))}
+  [ "$T" -lt "$NHOSTS" ] || fail "mainnet: a threshold of $T of $NHOSTS means every host must be online to pay out and none can be lost; use fewer than all (2 of 3, 3 of 4)"
+  echo "vault and observer threshold: $T of $NHOSTS"
 fi
 
 if [ "$EXT" = mainnet ]; then
@@ -102,6 +112,9 @@ for i in $(seq 0 $((NHOSTS-1))); do
   # checks its own key against. `validator` owns the bond.
   IDS="$IDS{\"index\":$i,\"consensus_key\":\"$CK\",\"address\":\"$OPS\",\"validator\":\"$VAL\",\"keys\":\"$MODE\"}"
   ARGS="$ARGS --validator $CK:$VAL:$KEEL_VALIDATOR_BOND --observer $OPS"
+  # The observer's key lives on the host; the bond that answers for what
+  # it attests is the validator account's, whose key does not.
+  [ "$VAL" = "$OPS" ] || ARGS="$ARGS --back $OPS:$VAL"
   # The operating account holds a KEEL float for its own actions. It comes
   # out of the community share and is spendable from the first block, so
   # on mainnet it is a number someone chose, not a default.
@@ -140,6 +153,21 @@ if [ "$EXT" = mainnet ]; then
   [ "${KEEL_ALLOCATION:-}" = default ] || fail "mainnet: set KEEL_ALLOCATION=default so the KEEL allocation is issued at genesis"
   [ "$TEAM_TOTAL" = 10000 ] || fail "mainnet: KEEL_TEAM_GRANTS must name the team addresses and their shares, adding up to exactly 10000 basis points (they add up to $TEAM_TOTAL). Anything left ungranted would sit in a reserve that nothing can ever move"
 fi
+# The Bitcoin header the light client starts from. With it in the genesis,
+# deposits are credited from the first block and nobody has to vote for a
+# checkpoint; the observers relay every later header, which the chain
+# checks by its proof of work. It is public: anyone can compare it with
+# their own Bitcoin node.
+if [ -n "${KEEL_BTC_CHECKPOINT:-}" ]; then
+  printf '%s' "$KEEL_BTC_CHECKPOINT" > "$WORK/btc-checkpoint.json"
+  CPNET=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["network"])' "$WORK/btc-checkpoint.json") \
+    || fail "KEEL_BTC_CHECKPOINT is not the JSON infra/mainnet/btc-checkpoint.sh prints"
+  [ "$EXT" != mainnet ] || [ "$CPNET" = 0 ] || fail "mainnet: KEEL_BTC_CHECKPOINT is a header of another Bitcoin network (network $CPNET, expected 0)"
+  ARGS="$ARGS --btc-checkpoint $WORK/btc-checkpoint.json"
+elif [ "$EXT" = mainnet ]; then
+  fail "mainnet: set KEEL_BTC_CHECKPOINT to the output of infra/mainnet/btc-checkpoint.sh. Without it no Bitcoin deposit is credited until a checkpoint vote passes, which takes nine days"
+fi
+echo "starting parameters: $PARAMS"
 # shellcheck disable=SC2086
 "$BIN/keel" --chain-id "$KEEL_CHAIN_ID" genesis-build $ARGS --params-json "$PARAMS" --out "$OUT/genesis.json" --supply-out "$OUT/genesis-supply.json"
 chmod 644 "$OUT/genesis.json" "$OUT/genesis-supply.json"

@@ -175,6 +175,34 @@ pub trait SttRpc: Send + Sync {
     async fn recoveries(&self) -> anyhow::Result<Vec<RecoveryRow>> {
         Ok(Vec::new())
     }
+    /// The chain's view of Bitcoin; `None` before the first checkpoint.
+    async fn btc_view(&self) -> anyhow::Result<Option<BtcView>> {
+        Ok(None)
+    }
+    /// Proofs of conflicting consensus votes the node holds and the chain
+    /// has not punished (`GET /v1/consensus/faults`).
+    async fn consensus_faults(&self) -> anyhow::Result<Vec<Vec<u8>>> {
+        Ok(Vec::new())
+    }
+}
+
+/// Where the chain's Bitcoin light client stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BtcView {
+    pub checkpoint_height: u64,
+    pub tip_height: u64,
+    /// Block hash as Bitcoin prints it (big-endian hex).
+    pub tip_hash: String,
+}
+
+/// `GET /v1/ready/BTC` → the light client's tip.
+pub fn parse_btc_view(v: &Value) -> Option<BtcView> {
+    let c = v.get("checkpoint")?;
+    Some(BtcView {
+        checkpoint_height: u64_of(c.get("checkpoint_height")?)?,
+        tip_height: u64_of(c.get("tip_height")?)?,
+        tip_hash: c.get("tip_hash")?.as_str()?.to_string(),
+    })
 }
 
 // ---------------------------------------------------------------- parsing
@@ -553,6 +581,22 @@ impl SttRpc for HttpSttRpc {
             Err(e) if e.to_string().contains("404") => Ok(Value::Null),
             Err(e) => Err(e),
         }
+    }
+
+    async fn btc_view(&self) -> anyhow::Result<Option<BtcView>> {
+        Ok(parse_btc_view(&self.get("/v1/ready/BTC").await?))
+    }
+
+    async fn consensus_faults(&self) -> anyhow::Result<Vec<Vec<u8>>> {
+        let v = match self.get("/v1/consensus/faults").await {
+            Ok(v) => v,
+            Err(e) if e.to_string().contains("404") => return Ok(Vec::new()),
+            Err(e) => return Err(e),
+        };
+        Ok(v["faults"]
+            .as_array()
+            .map(|a| a.iter().filter_map(bytes_of).collect())
+            .unwrap_or_default())
     }
 
     async fn recoveries(&self) -> anyhow::Result<Vec<RecoveryRow>> {

@@ -614,6 +614,229 @@ fn bitcoin_deposit_requires_valid_spv_proof() {
 }
 
 #[test]
+fn relayed_bitcoin_headers_keep_the_light_client_at_the_tip() {
+    let (mut state, mut alice, mut bob, mut obs) = setup();
+    ok(
+        &mut state,
+        1,
+        &[alice.act(Action::RequestDepositAddress {
+            chain: Chain::Bitcoin,
+        })],
+    );
+    let txids = vec![txid(1), txid(2), txid(3)];
+    let (headers, proof) = btc_chain(6, &txids);
+    let relay = |headers: &[Vec<u8>]| Action::RelayBtcHeaders {
+        headers: headers.to_vec(),
+    };
+    // Without a checkpoint there is nothing to extend.
+    let (r, _) = apply_block(&mut state, &ctx(2), &[obs[0].act(relay(&headers[..4]))]);
+    assert!(matches!(&r[0].error, Some(VmError::Invalid(m)) if m.contains("checkpoint")));
+    let genesis = genesis_block(Network::Regtest).header;
+    vaults::apply_btc_checkpoint(
+        &mut state,
+        &keel_actions::BtcCheckpoint {
+            network: 3,
+            height: 0,
+            header: serialize(&genesis),
+            period_start_time: genesis.time,
+        },
+    )
+    .unwrap();
+
+    // Only an observer relays; headers that do not link are refused.
+    let (r, _) = apply_block(
+        &mut state,
+        &ctx(3),
+        &[
+            bob.act(relay(&headers[..4])),
+            obs[0].act(relay(&headers[1..4])),
+        ],
+    );
+    assert_eq!(r[0].error, Some(VmError::Unauthorized));
+    assert!(matches!(&r[1].error, Some(VmError::Invalid(m)) if m.contains("btc headers")));
+    let r = ok(&mut state, 4, &[obs[0].act(relay(&headers[..4]))]);
+    assert!(r[0].events.iter().any(|e| matches!(
+        e,
+        Event::BtcHeadersRelayed {
+            tip_height: 4,
+            added: 4,
+            replaced: 0,
+            ..
+        }
+    )));
+    // A second relayer with the same headers changes nothing; one that
+    // overlaps adds only what is new.
+    let (r, _) = apply_block(&mut state, &ctx(5), &[obs[1].act(relay(&headers[..4]))]);
+    assert!(matches!(&r[0].error, Some(VmError::Invalid(m)) if m.contains("already known")));
+    let r = ok(&mut state, 6, &[obs[1].act(relay(&headers[2..5]))]);
+    assert!(r[0].events.iter().any(|e| matches!(
+        e,
+        Event::BtcHeadersRelayed {
+            tip_height: 5,
+            added: 1,
+            ..
+        }
+    )));
+    assert_eq!(state.btc_tail.entries.last().unwrap().height, 5);
+
+    // A deposit in block 1 now needs only its own header: the chain
+    // already knows how deep it is.
+    let seen = |who: &mut Actor| {
+        who.act(Action::ObserveDeposit(DepositObservation {
+            external_tx: None,
+            chain: Chain::Bitcoin,
+            asset: btc(),
+            tx_hash: txid(2).to_byte_array(),
+            index: 1,
+            deposit_index: 1,
+            amount: 1_000_000,
+            external_height: 1,
+            tip_height: 5,
+            proof: Proof::Bitcoin {
+                headers: headers[..1].to_vec(),
+                merkle_proof: proof.clone(),
+                tx_index: 1,
+            },
+        }))
+    };
+    let before = tokens::balance(&state, alice.addr(), &btc());
+    let first = seen(&mut obs[0]);
+    let second = seen(&mut obs[1]);
+    ok(&mut state, 7, &[first, second]);
+    assert_eq!(
+        tokens::balance(&state, alice.addr(), &btc()),
+        before + 1_000_000
+    );
+
+    // Bitcoin reorganises: a branch from block 4 that is one block longer
+    // replaces block 5; a branch that is not longer is refused.
+    let h4: Header = bitcoin::consensus::deserialize(&headers[3]).unwrap();
+    let mut side = Vec::new();
+    let mut prev = h4;
+    for i in 0..2u8 {
+        let next = mine(
+            &prev,
+            TxMerkleNode::from_byte_array(sha256d::Hash::hash(&[200, i]).to_byte_array()),
+            prev.time + 600,
+        );
+        side.push(serialize(&next));
+        prev = next;
+    }
+    let (r, _) = apply_block(&mut state, &ctx(8), &[obs[2].act(relay(&side[..1]))]);
+    assert!(matches!(&r[0].error, Some(VmError::Invalid(m)) if m.contains("more work")));
+    let r = ok(&mut state, 9, &[obs[2].act(relay(&side))]);
+    assert!(r[0].events.iter().any(|e| matches!(
+        e,
+        Event::BtcHeadersRelayed {
+            tip_height: 6,
+            added: 2,
+            replaced: 1,
+            ..
+        }
+    )));
+    let chain = state.vaults.btc_chain.as_ref().unwrap();
+    assert_eq!(chain.tip_hash, prev.block_hash().to_byte_array());
+    audit_clean(&state);
+}
+
+#[test]
+fn the_daily_deposit_cap_slows_deposits_and_never_loses_one() {
+    let (mut state, mut alice, _bob, mut obs) = setup();
+    state.params.deposit_daily_cap_usd_micro = 10_000_000; // 10 USD a day
+    ok(
+        &mut state,
+        1,
+        &[alice.act(Action::RequestDepositAddress { chain: Chain::Tron })],
+    );
+    let day = 86_400_000u64;
+    let t0 = 1_700_000_000_000u64 / day * day + day; // midnight UTC
+    let at = |height: u64, ms: u64| BlockContext {
+        height,
+        timestamp: ms,
+        proposer: None,
+    };
+    let held = |state: &State| {
+        state
+            .ledger
+            .balance(&user(alice.addr(), tron_usdt(), "screening_hold"))
+    };
+    let spendable = |state: &State| tokens::balance(state, alice.addr(), &tron_usdt());
+    let deposit =
+        |state: &mut State, obs: &mut [Actor], height: u64, tx: u8, amount: u128, ms: u64| {
+            let (r, _) = apply_block(
+                state,
+                &at(height, ms),
+                &[
+                    obs[0].act(Action::ObserveDeposit(tron_obs(1, amount, tx, 100, 200))),
+                    obs[1].act(Action::ObserveDeposit(tron_obs(1, amount, tx, 100, 200))),
+                ],
+            );
+            assert!(
+                r.iter().all(|x| x.ok),
+                "{:?}",
+                r.iter().map(|x| &x.error).collect::<Vec<_>>()
+            );
+            r[1].events.clone()
+        };
+    let before = spendable(&state);
+    // 6 USD fits. The next 6 would pass the cap: credited on hold. A small
+    // one after it waits behind it, though it would fit by itself.
+    deposit(&mut state, &mut obs, 2, 1, 6_000_000, t0 + 1_000);
+    assert_eq!(spendable(&state), before + 6_000_000);
+    let ev = deposit(&mut state, &mut obs, 3, 2, 6_000_000, t0 + 2_000);
+    assert!(ev.iter().any(|e| matches!(
+        e,
+        Event::DepositHeld {
+            release_height: 0,
+            amount: 6_000_000,
+            ..
+        }
+    )));
+    deposit(&mut state, &mut obs, 4, 3, 1_000_000, t0 + 3_000);
+    assert_eq!(spendable(&state), before + 6_000_000);
+    assert_eq!(held(&state), 7_000_000);
+    assert_eq!(state.deposit_caps.queue.len(), 2);
+    // Later the same day nothing moves.
+    let (_, end) = apply_block(&mut state, &at(50, t0 + day - 1_000), &[]);
+    assert!(end.is_empty());
+    // The day turns: both are released, in order.
+    let (_, end) = apply_block(&mut state, &at(51, t0 + day + 1_000), &[]);
+    let released: Vec<u128> = end
+        .iter()
+        .filter_map(|e| match e {
+            Event::DepositReleased { amount, .. } => Some(*amount),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(released, vec![6_000_000, 1_000_000]);
+    assert_eq!(spendable(&state), before + 13_000_000);
+    assert_eq!(held(&state), 0);
+    // A deposit larger than the whole cap waits for a day nothing was
+    // credited before it, then is released alone.
+    deposit(&mut state, &mut obs, 60, 4, 50_000_000, t0 + day + 5_000);
+    assert_eq!(held(&state), 50_000_000);
+    let (_, end) = apply_block(&mut state, &at(70, t0 + 2 * day + 1_000), &[]);
+    assert!(end.iter().any(|e| matches!(
+        e,
+        Event::DepositReleased {
+            amount: 50_000_000,
+            ..
+        }
+    )));
+    assert_eq!(spendable(&state), before + 63_000_000);
+    // That day is now used up: the next deposit waits for the day after.
+    deposit(&mut state, &mut obs, 80, 5, 1_000_000, t0 + 2 * day + 5_000);
+    assert_eq!(held(&state), 1_000_000);
+    // A vote lifts the cap: what was waiting is released at once.
+    keel_vm::modules::gov::change_param(&mut state, "deposit_daily_cap_usd_micro", 0).unwrap();
+    apply_block(&mut state, &at(90, t0 + 2 * day + 6_000), &[]);
+    assert_eq!(held(&state), 0);
+    assert!(state.deposit_caps.queue.is_empty());
+    assert_eq!(spendable(&state), before + 64_000_000);
+    audit_clean(&state);
+}
+
+#[test]
 fn large_deposits_are_held_then_released() {
     let (mut state, mut alice, _bob, mut obs) = setup();
     // Give BTC a price: 60,000 USDT per BTC, so 1 BTC is a large deposit.

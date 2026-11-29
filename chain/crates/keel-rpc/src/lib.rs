@@ -115,6 +115,11 @@ pub trait NodeApi: Send + Sync + 'static {
         let _ = chain;
         None
     }
+    /// Proofs of conflicting consensus votes this node has seen and the
+    /// chain has not punished yet (`ReportConsensusFault` evidence).
+    fn consensus_faults(&self) -> Vec<Vec<u8>> {
+        Vec::new()
+    }
     /// The node binary's version (`SoftwareUpgrade` proposals name it).
     fn version(&self) -> String {
         env!("CARGO_PKG_VERSION").to_string()
@@ -182,6 +187,7 @@ pub fn router(node: Node) -> Router {
     Router::new()
         .route("/v1/actions", post(submit_action))
         .route("/v1/status", get(status))
+        .route("/v1/consensus/faults", get(consensus_faults))
         .route("/v1/params", get(params))
         .route("/v1/lightning", get(lightning))
         .route("/v1/accounts/{addr}", get(account))
@@ -298,6 +304,10 @@ async fn params(AxumState(node): AxumState<Node>) -> Json<Value> {
         map.insert("recovery".into(), to_json(&s.recovery.params));
         map.insert("prices".into(), to_json(&s.prices.params));
         map.insert("stable".into(), to_json(&s.stable_conversion.params));
+        map.insert(
+            "faults.jail_blocks".into(),
+            json!(keel_vm::modules::faults::jail_blocks(&s).to_string()),
+        );
         // Limits that were constants: already dotted, listed flat.
         for key in keel_vm::modules::limits::PARAM_KEYS {
             if let Some(v) = keel_vm::modules::limits::get_param(&s, key) {
@@ -1436,6 +1446,13 @@ async fn proposal(
         .ok_or_else(|| not_found("proposal"))
 }
 
+/// What an observer hands to the chain as `ReportConsensusFault`: each
+/// entry is the hex of one proof.
+async fn consensus_faults(AxumState(node): AxumState<Node>) -> Json<Value> {
+    let faults: Vec<String> = node.consensus_faults().iter().map(hex::encode).collect();
+    Json(json!({ "faults": faults }))
+}
+
 async fn validators(AxumState(node): AxumState<Node>) -> Json<Value> {
     let state = node.state();
     let s = state.lock().expect("state lock");
@@ -1762,6 +1779,7 @@ async fn ready(
                 Some(json!({
                     "checkpoint_height": c.checkpoint_height,
                     "tip_height": c.tip_height,
+                    "tip_hash": keel_lc_btc::block_hash_hex(&c.tip_hash),
                     "tip_time": c.tip_time,
                     "age_secs": age,
                 }))

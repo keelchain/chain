@@ -73,6 +73,15 @@ pub struct State {
     pub prices: prices::PricesState,
     /// USDT conversion on deposit and the rebalancing premium (schema 12).
     pub stable_conversion: stable::ConversionState,
+    /// The newest Bitcoin headers the light client holds, kept so a relay
+    /// can follow a reorganisation (schema 22).
+    pub btc_tail: keel_lc_btc::Tail,
+    /// Recorded validator sets, punished faults, jail terms and what each
+    /// observer said about pending deposits (schema 22).
+    pub faults: faults::FaultsState,
+    /// What each network credited today against the daily deposit cap,
+    /// and the deposits waiting for room (schema 22).
+    pub deposit_caps: caps::DepositCapState,
 }
 
 /// A snapshot's payload: the Borsh bytes of each field of `State` under
@@ -150,6 +159,9 @@ state_sections!(
     rewards,
     prices,
     stable_conversion,
+    btc_tail,
+    faults,
+    deposit_caps,
 );
 
 impl State {

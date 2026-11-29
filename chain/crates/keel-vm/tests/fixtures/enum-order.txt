@@ -66,6 +66,10 @@ Action ReleaseCustodyHold
 Action RegisterCustodyVaults
 Action RotateCustodyVaults
 Action SetClientProfile
+Action RelayBtcHeaders
+Action ReportConsensusFault
+Action Unjail
+Action BackObserver
 Event Transferred
 Event OrderAccepted
 Event OrderFilled
@@ -170,6 +174,11 @@ Event BlockRewardMinted
 Event CommunityRewardMinted
 Event StablePremiumPaid
 Event StableRebatePaid
+Event BtcHeadersRelayed
+Event ConsensusFault
+Event Unjailed
+Event ObserverFault
+Event ObserverBacked
 ProposalKind ParamChange
 ProposalKind ListPair
 ProposalKind DelistPair
@@ -186,6 +195,7 @@ ProposalKind SetBtcCheckpoint
 ProposalKind SetEthCheckpoint
 ProposalKind SetTokenContract
 ProposalKind BanArbitrator
+ProposalKind Slash
 VmError BadSignature
 VmError WrongChain
 VmError BadNonce

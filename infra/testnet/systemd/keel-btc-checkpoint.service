@@ -1,5 +1,5 @@
 [Unit]
-Description=Keelchain: propose the latest Bitcoin checkpoint (host 0)
+Description=Keelchain: propose a Bitcoin checkpoint (once on a fresh test network, or by hand)
 
 [Service]
 Type=oneshot

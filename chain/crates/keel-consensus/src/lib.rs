@@ -19,6 +19,7 @@ pub mod application;
 pub mod block;
 pub mod engine;
 pub mod epochs;
+pub mod fault;
 pub mod types;
 
 pub use application::{Application, StateMachine};

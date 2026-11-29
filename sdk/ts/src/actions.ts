@@ -76,7 +76,9 @@ export type ProposalKind =
   | { SetBtcCheckpoint: { network: number; height: Amount; header: Bytes; period_start_time: number } }
   | { SetEthCheckpoint: { period: Amount; committee_root: Bytes; next_committee_root: Bytes | null; genesis_validators_root: Bytes; fork_version: Bytes; committee_size: number } }
   | { SetTokenContract: { asset: string; contract: Bytes } }
-  | { BanArbitrator: { member: Address } };
+  | { BanArbitrator: { member: Address } }
+  /** Burn `bps` (1 to 10000) of every bond `who` holds, for a fault the chain cannot see by itself. */
+  | { Slash: { who: Address; bps: number; reason: string } };
 export interface Proposal { title: string; description: string; kind: ProposalKind }
 
 export type Action =
@@ -164,7 +166,15 @@ export type Action =
   /** Release a held deposit of `owner`: to the owner, or to another account in the custodian's custody. */
   | { ReleaseCustodyHold: { owner: Address; asset: string; amount: Amount; to?: Address | null } }
   /** A client's public profile: a name no other client holds, its website (host name only) and a logo link. */
-  | { SetClientProfile: ClientProfile };
+  | { SetClientProfile: ClientProfile }
+  /** An observer relays Bitcoin block headers (80 bytes each) to the light client. */
+  | { RelayBtcHeaders: { headers: Bytes[] } }
+  /** An observer hands in proof that a validator signed conflicting consensus votes. */
+  | { ReportConsensusFault: { evidence: Bytes } }
+  /** A jailed validator returns to the candidate set once its jail term is over. */
+  | "Unjail"
+  /** A bonded account starts (`back: true`) or stops answering for an observer with its own bonds. */
+  | { BackObserver: { observer: Address; back: boolean } };
 
 export interface ClientProfile {
   name: string;
@@ -264,7 +274,7 @@ const ACTION_VARIANTS = [
   "SwapCustody", "SetOfferArbitrators", "ChooseArbitrator", "RotateCustodyVault", "CancelCustodyRotation",
   "RetireCustodyGeneration", "DepositLiquidity", "WithdrawLiquidity", "RequestRecovery", "ObserveRecovery",
   "WithdrawStable", "BuyPlan", "SetPlanRenewal", "TransferCustody", "WithdrawCustodyStable", "WithdrawCustodyFor", "SetCustodyOptions", "ReleaseCustodyHold", "RegisterCustodyVaults", "RotateCustodyVaults",
-  "SetClientProfile",
+  "SetClientProfile", "RelayBtcHeaders", "ReportConsensusFault", "Unjail", "BackObserver",
 ] as const;
 const CHAINS = ["Bitcoin", "Ethereum", "Tron", "Bsc", "Solana"] as const;
 const ROLES = ["Validator", "Observer", "Arbitrator"] as const;
@@ -272,7 +282,7 @@ const VOTES = ["Yes", "No", "Abstain", "Veto"] as const;
 const PROPOSAL_KINDS = [
   "ParamChange", "ListPair", "DelistPair", "RegisterAsset", "TreasurySpend", "SoftwareUpgrade", "SetArbitrators",
   "SetAttesters", "SetObservers", "SetStableBasket", "PauseModule", "Text",
-  "SetBtcCheckpoint", "SetEthCheckpoint", "SetTokenContract", "BanArbitrator",
+  "SetBtcCheckpoint", "SetEthCheckpoint", "SetTokenContract", "BanArbitrator", "Slash",
 ] as const;
 
 export function toBytes(v: string | number[] | Uint8Array): Uint8Array {
@@ -339,6 +349,7 @@ function proposalKind(w: Writer, k: ProposalKind): void {
       w.fixed(toBytes(b.genesis_validators_root), 32); w.fixed(toBytes(b.fork_version), 4); w.u32(b.committee_size); break;
     case "SetTokenContract": w.string(b.asset); w.vecU8(toBytes(b.contract)); break;
     case "BanArbitrator": address(w, b.member); break;
+    case "Slash": address(w, b.who); w.u32(b.bps); w.string(b.reason); break;
   }
 }
 
@@ -411,6 +422,10 @@ export function encodeAction(action: Action, w: Writer = new Writer()): Writer {
     case "Unbond": unitEnum(w, ROLES, b.role); w.u128(b.amount); break;
     case "Delegate": case "Undelegate": address(w, b.validator); w.u128(b.amount); break;
     case "ClaimRewards": break;
+    case "Unjail": break;
+    case "BackObserver": address(w, b.observer); w.bool(b.back); break;
+    case "RelayBtcHeaders": w.vec(b.headers as Bytes[], (h) => w.vecU8(toBytes(h))); break;
+    case "ReportConsensusFault": w.vecU8(toBytes(b.evidence)); break;
     case "Propose": w.string(b.title); w.string(b.description); proposalKind(w, b.kind); break;
     case "Vote": w.u64(b.proposal_id); unitEnum(w, VOTES, b.choice); break;
     case "ExecuteProposal": w.u64(b.proposal_id); break;

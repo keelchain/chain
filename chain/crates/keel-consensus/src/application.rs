@@ -80,6 +80,13 @@ pub trait StateMachine: Send + 'static {
         None
     }
 
+    /// Proof that a validator signed conflicting votes
+    /// (`fault::evidence` bytes), as the engine saw it on the wire. The
+    /// machine keeps it for whoever hands it to the chain.
+    fn report_fault(&mut self, evidence: Vec<u8>) {
+        let _ = evidence;
+    }
+
     /// Keys of every node that should stay connected during `epoch`, on top
     /// of the validators: bonded-but-inactive validators, observers, RPC
     /// followers. Peers outside the validator set never vote; they only

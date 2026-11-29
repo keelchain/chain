@@ -26,9 +26,9 @@
 use crate::{
     context::BlockContext,
     modules::{
-        arbitration, attest, budgets, clients, custody, disputes, fees, gov, lightning, limits,
-        liquidity, markets, p2p, pools, recovery, rewards, sessions, stable, staking, tokens,
-        treasury, vaults,
+        arbitration, attest, budgets, clients, custody, disputes, faults, fees, gov, lightning,
+        limits, liquidity, markets, p2p, pools, recovery, rewards, sessions, stable, staking,
+        tokens, treasury, vaults,
     },
     receipt::{Event, Receipt, VmError},
     state::State,
@@ -168,6 +168,9 @@ pub fn apply_block(
     end.extend(treasury::end_block(state, ctx));
     end.extend(staking::end_block(state, ctx));
     end.extend(gov::end_block(state, ctx));
+    // After everything that can change a bond: the set recorded here is
+    // the one consensus runs the next epoch with.
+    faults::end_block(state, ctx);
     end.extend(invariants(state));
     // Incremental commitment: the previous hash chained with everything
     // this block decided (each action id with its verdict, then the
@@ -334,7 +337,8 @@ fn apply_one(
         Action::ObserveDeposit(_)
         | Action::ObserveOutbound(_)
         | Action::ReportNetworkFee { .. }
-        | Action::RegisterVault(_) => vaults::apply(state, ctx, signer, &tx_id, action),
+        | Action::RegisterVault(_)
+        | Action::RelayBtcHeaders { .. } => vaults::apply(state, ctx, signer, &tx_id, action),
         Action::MintStable { .. } | Action::BurnStable { .. } | Action::WithdrawStable(_) => {
             stable::apply(state, ctx, signer, &tx_id, action)
         }
@@ -342,7 +346,10 @@ fn apply_one(
         | Action::Unbond { .. }
         | Action::Delegate { .. }
         | Action::Undelegate { .. }
-        | Action::ClaimRewards => staking::apply(state, ctx, signer, &tx_id, action),
+        | Action::ClaimRewards
+        | Action::ReportConsensusFault { .. }
+        | Action::Unjail
+        | Action::BackObserver { .. } => staking::apply(state, ctx, signer, &tx_id, action),
         Action::Propose(_) | Action::Vote { .. } | Action::ExecuteProposal { .. } => {
             gov::apply(state, ctx, signer, &tx_id, action)
         }

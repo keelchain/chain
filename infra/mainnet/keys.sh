@@ -132,12 +132,15 @@ generate() {
   echo "attester: $ATTESTER"
   echo "arbitrator: $ARBITRATOR"
 
-  say "4 of 5: the signer set's passphrase and transport key"
+  say "4 of 5: each signer's passphrase, and the signers' transport key"
   # The vault key itself is made later, by the TSS ceremony, one share per
-  # host. These two only protect the shares and the signers' channel.
-  openssl rand -base64 32 > "$OUT/tss-passphrase.txt"
+  # host, and never exists whole. A passphrase encrypts a host's share at
+  # rest; each host has its own, so the passphrase of one host opens
+  # nothing on another. The transport key is shared: it is how the signers
+  # recognise each other, and it signs nothing by itself.
+  for i in $(seq 0 $((HOSTS-1))); do openssl rand -base64 32 > "$OUT/host-$i/tss-passphrase.txt"; done
   openssl rand -hex 32 > "$OUT/tss-transport.key"
-  echo "made tss-passphrase.txt and tss-transport.key"
+  echo "made a tss-passphrase.txt for each host, and tss-transport.key"
 
   say "5 of 5: the record"
   {
@@ -159,9 +162,9 @@ generate() {
     for i in $(seq 0 $((HOSTS-1))); do
       echo "host-$i/consensus.key              host $i signs blocks with it                  host $i only (keys.sh install); a second copy offline"
       echo "host-$i/observer.key               host $i observer and operating account        host $i only (keys.sh install); a second copy offline"
+      echo "host-$i/tss-passphrase.txt         decrypts host $i's share of the vault key     host $i only (keys.sh install); a second copy offline"
       [ -f "$OUT/host-$i/wireguard.key" ] && echo "host-$i/wireguard.key              host $i private network key                   host $i only (keys.sh install)"
     done
-    echo "tss-passphrase.txt                decrypts each host's share of the vault key  every signer host (keys.sh install); a second copy offline"
     echo "tss-transport.key                 authenticates the signers to each other      every signer host (keys.sh install)"
     [ "$WITH_ACCOUNTS" = 1 ] && echo "offline/*.key                     own the bonds and the roles                  cold storage. Never to a host or to GitHub."
     echo "public.env                        addresses and public keys                    anywhere; the upload sets them as variables"
@@ -211,7 +214,10 @@ verify() {
   all=$(echo "$CONSENSUS_KEYS,$OBSERVER_ACCOUNTS,$KEEL_VALIDATOR_ACCOUNTS,$KEEL_ATTESTER,$KEEL_ARBITRATOR" | tr ',' '\n')
   dup=$(echo "$all" | sort | uniq -d | grep -v -e "^$KEEL_ATTESTER\$" -e "^$KEEL_ARBITRATOR\$" || true)
   if [ -z "$dup" ]; then echo "ok    every host key is a different key"; else echo "WRONG the same key is used twice: $dup"; bad=1; fi
-  for f in "$OUT"/host-*/*.key "$OUT"/tss-* "$OUT"/backup-identity.txt "$OUT"/offline/*.key; do
+  # Every signer has a passphrase of its own.
+  local passes; passes=$(cat "$OUT"/host-*/tss-passphrase.txt 2>/dev/null | sort | uniq -d || true)
+  if [ -z "$passes" ]; then echo "ok    every signer has its own passphrase"; else echo "WRONG two signers share a passphrase"; bad=1; fi
+  for f in "$OUT"/host-*/*.key "$OUT"/host-*/tss-passphrase.txt "$OUT"/tss-* "$OUT"/backup-identity.txt "$OUT"/offline/*.key; do
     [ -e "$f" ] || continue
     mode=$(stat -c %a "$f" 2>/dev/null || stat -f %Lp "$f")
     if [ "$mode" != 600 ]; then echo "WRONG $f is mode $mode, not 600"; bad=1; fi
@@ -232,7 +238,7 @@ install() {
   local ssh=${KEYS_SSH:-ssh} dir=${KEEL_REMOTE_KEYS:-/etc/keelchain/keys} sudo=${KEYS_REMOTE_SUDO-sudo}
   echo
   echo "This copies to $HOST, into $dir (root only):"
-  echo "  consensus.key and observer.key of host $INDEX, tss-passphrase, tss-transport.key$([ -f "$OUT/host-$INDEX/wireguard.key" ] && echo ", wireguard.key")"
+  echo "  consensus.key, observer.key and tss-passphrase of host $INDEX, and tss-transport.key$([ -f "$OUT/host-$INDEX/wireguard.key" ] && echo ", wireguard.key")"
   confirm "Proceed?" || die "nothing was copied"
   put() { # put <local file> <remote name>
     tr -d '\r\n' < "$1" | $ssh "$HOST" "$sudo install -d -m 700 $dir && $sudo sh -c 'umask 077; cat > $dir/$2.new && mv $dir/$2.new $dir/$2'" \
@@ -240,7 +246,7 @@ install() {
   }
   put "$OUT/host-$INDEX/consensus.key" consensus.key
   put "$OUT/host-$INDEX/observer.key" observer.key
-  put "$OUT/tss-passphrase.txt" tss-passphrase
+  put "$OUT/host-$INDEX/tss-passphrase.txt" tss-passphrase
   put "$OUT/tss-transport.key" tss-transport.key
   [ -f "$OUT/host-$INDEX/wireguard.key" ] && put "$OUT/host-$INDEX/wireguard.key" wireguard.key
   # The host must hold the keys this folder says it holds.

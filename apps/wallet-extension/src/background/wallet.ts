@@ -729,6 +729,7 @@ export class Wallet {
     const s = await this.st();
     const n = this.allNetworks(s).find((x) => x.id === id);
     if (!n) throw new UiError('Unknown network.');
+    if (n.placeholder) throw new UiError(`${n.name} is not live yet.`);
     if (s.networkId !== n.id) {
       s.networkId = n.id;
       await this.save();

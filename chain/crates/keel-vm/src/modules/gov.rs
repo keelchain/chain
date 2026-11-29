@@ -119,6 +119,8 @@ fn module_param_get(state: &State, key: &str) -> Option<u128> {
         super::prices::get_param(state, key)
     } else if key.starts_with("stable.") {
         super::stable::get_param(state, key)
+    } else if key.starts_with("faults.") {
+        super::faults::get_param(state, key)
     } else {
         None
     }
@@ -146,6 +148,8 @@ fn module_param_set(
         Some(super::prices::set_param(state, key, value))
     } else if key.starts_with("stable.") {
         Some(super::stable::set_param(state, key, value))
+    } else if key.starts_with("faults.") {
+        Some(super::faults::set_param(state, key, value))
     } else {
         None
     }
@@ -269,6 +273,16 @@ fn validate_kind(state: &State, kind: &ProposalKind) -> Result<(), VmError> {
             if !state.tokens.is_registered(asset) || *asset == state.tokens.stable =>
         {
             return Err(VmError::Invalid("bad basket asset".into()));
+        }
+        ProposalKind::Slash { who, bps, reason } => {
+            if *bps == 0 || *bps > 10_000 || reason.trim().is_empty() {
+                return Err(VmError::Invalid(
+                    "a slash names 1 to 10000 bps and a reason".into(),
+                ));
+            }
+            if staking::voting_weight(state, who) == 0 {
+                return Err(VmError::Invalid("that address has no bond to slash".into()));
+            }
         }
         // Governance is what lifts a pause, so it cannot pause itself; and
         // a name no action carries would pass and pause nothing.
@@ -538,6 +552,12 @@ fn execute_kind(
         }
         ProposalKind::BanArbitrator { member } => {
             events.extend(super::arbitration::ban(state, *member));
+        }
+        ProposalKind::Slash { who, bps, reason } => {
+            events.extend(super::faults::punish(state, who, *bps, reason));
+            // A slashed observer or arbitrator does not keep its seat.
+            state.staking.observers.remove(who);
+            state.staking.arbitrators.remove(who);
         }
         ProposalKind::Text => {}
     }

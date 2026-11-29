@@ -309,6 +309,8 @@ enum StakeCmd {
     Undelegate { validator: String, amount: Amount },
     /// Claim the staking rewards you have accrued.
     Claim,
+    /// Return a jailed validator to the candidate set once its jail term is over.
+    Unjail,
 }
 
 #[derive(Subcommand, Debug, Clone)]
@@ -603,6 +605,7 @@ fn build_action(cmd: ActionCmd) -> anyhow::Result<Action> {
             amount,
         },
         ActionCmd::Stake(StakeCmd::Claim) => Action::ClaimRewards,
+        ActionCmd::Stake(StakeCmd::Unjail) => Action::Unjail,
         ActionCmd::Lightning(LightningCmd::Register { node_id }) => Action::RegisterLightningNode {
             node_id: hex::decode(node_id.trim_start_matches("0x"))?,
         },

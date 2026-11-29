@@ -16,7 +16,7 @@ N=${1:?host index}; WG_IP=${2:?wireguard address, e.g. 10.90.0.1}; HOST0=false
 [ "$N" = 0 ] && HOST0=true
 
 sudo apt-get update
-sudo apt-get install -y wireguard-tools ufw curl python3 rsync age rclone prometheus-node-exporter
+sudo apt-get install -y wireguard-tools ufw curl python3 rsync age rclone gnupg prometheus-node-exporter
 # node_exporter: systemd collector on, textfile metrics from keel-probe.sh,
 # reachable by the host-0 Prometheus over the mesh only.
 sudo install -d -m 755 /var/lib/node_exporter/textfile

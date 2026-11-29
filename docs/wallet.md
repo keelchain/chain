@@ -75,9 +75,13 @@ Extension behaviour:
   iterations + AES-GCM) holding one or more Ed25519 keys; the seed phrase
   is BIP39 (24 words), key = first 32 bytes of the BIP39 seed (documented,
   so any BIP39 tool can recover the same key).
-- Networks: a list `{ id, name, rpc, chainId, explorer }`; default entries
-  `testnet` (`http://127.0.0.1:5000`, chain id 1, explorer
-  `http://127.0.0.1:5177/testnet`) and `mainnet` (placeholder).
+- Networks: a list `{ id, name, rpc, chainId, explorer }`; built-in entries
+  `testnet` (`https://testnet.keelchain.com/rpc`, chain id 3), `mainnet`
+  (listed, with no RPC until the network is live: it cannot be selected
+  and nothing is signed on it) and `devnet` (`http://127.0.0.1:5000`,
+  chain id 1). The wallet is switched between them in Settings, under
+  Networks, or from the selector on the home screen; connected sites are
+  told (`networkChanged`).
 - Every `signAction` shows: origin, decoded action (kind, fields with asset
   decimals), nonce, network, and a "Reject / Approve" pair. Nothing is
   signed silently. `signMessage` shows the message.

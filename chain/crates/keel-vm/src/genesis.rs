@@ -64,6 +64,10 @@ pub struct Genesis {
     /// on from block zero; a running network activates by proposal.
     #[serde(default)]
     pub upgrades: Vec<(String, u64)>,
+    /// (observer, the bonded account that answers for it): what the
+    /// observer is slashed for, that account is slashed for.
+    #[serde(default)]
+    pub observer_backers: Vec<(Address, Address)>,
 }
 
 /// The version this binary is built as; `Genesis::devnet` activates it at
@@ -325,6 +329,7 @@ impl Genesis {
             token_contracts: Vec::new(),
             allocation: None,
             upgrades: vec![(BUILD_VERSION.to_string(), 0)],
+            observer_backers: Vec::new(),
         }
     }
 
@@ -495,6 +500,7 @@ impl Genesis {
                 stable_decimals,
             ));
         }
+        crate::modules::faults::genesis(&mut state, &self.observer_backers);
         if let Some(cp) = &self.btc_checkpoint {
             crate::modules::vaults::apply_btc_checkpoint(&mut state, cp)
                 .expect("genesis btc checkpoint");

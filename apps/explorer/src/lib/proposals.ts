@@ -152,6 +152,17 @@ export const PROPOSAL_FORMS: ProposalForm[] = [
     title: (v) => `Ban arbitrator ${String(v.member).slice(0, 8)}…`,
   },
   {
+    kind: 'Slash',
+    label: 'Slash a bond',
+    summary: 'Burns part of every bond an address holds, for a fault the chain cannot prove by itself. A validator is also jailed; an observer or an arbitrator loses its seat.',
+    fields: [
+      { name: 'who', label: 'Address', type: 'address' },
+      { name: 'bps', label: 'Share to burn', type: 'int', hint: 'In hundredths of a percent: 500 is 5%, 10000 is everything.' },
+      { name: 'reason', label: 'Reason', type: 'text', placeholder: 'Attested a deposit that never happened' },
+    ],
+    title: (v) => `Slash ${String(v.who).slice(0, 8)}… by ${Number(v.bps) / 100}%`,
+  },
+  {
     kind: 'RegisterAsset',
     label: 'Register an asset',
     summary: 'Adds a new asset to the chain.',
