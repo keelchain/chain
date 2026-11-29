@@ -239,7 +239,8 @@ function useStake() {
     queryFn: async () => {
       const a = (await w.rpc.account(address!)) as { balances?: { asset: string; account_type: string; balance: string }[] };
       const of = (type: string) => BigInt(a.balances?.find((b) => b.asset === 'KEEL' && b.account_type === type)?.balance ?? '0');
-      return { bonded: of('stake_bond'), spendable: of('deposit') };
+      // A bond sits in the account of its role (`staking::bond_type`); all three vote.
+      return { bonded: of('stake_bond') + of('observer_bond') + of('arbitrator_bond'), spendable: of('deposit') };
     },
   });
 }

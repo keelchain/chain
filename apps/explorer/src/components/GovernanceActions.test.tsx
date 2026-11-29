@@ -156,8 +156,26 @@ describe('voting', () => {
     expect(signAndSubmit.mock.calls[0]![0]).toEqual({ Bond: { role: 'Arbitrator', amount: 200_000_000_000n, consensus_key: null } });
   });
 
+  it('shows the new weight and turns the vote buttons on as soon as the bond is applied, without a reload', async () => {
+    signAndSubmit.mockImplementation(() => {
+      // What the chain holds once the bond is in a block.
+      balances = [
+        { asset: 'KEEL', account_type: 'deposit', balance: '352000000000' },
+        { asset: 'KEEL', account_type: 'arbitrator_bond', balance: '150000000000' },
+      ];
+      return Promise.resolve({ ok: true, tx_id: 'cc'.repeat(32), error: null, events: [] });
+    });
+    card();
+    expect(await screen.findByText('0 KEEL')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/KEEL to bond/), { target: { value: '150000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Bond to vote' }));
+    expect(await screen.findByText('150000 KEEL')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Yes' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('lets an account with a bond vote', async () => {
-    balances = [...balances, { asset: 'KEEL', account_type: 'stake_bond', balance: '200000000000' }];
+    // What the chain records after `Bond { role: Arbitrator }`, plus a validator bond: both count.
+    balances = [...balances, { asset: 'KEEL', account_type: 'arbitrator_bond', balance: '150000000000' }, { asset: 'KEEL', account_type: 'stake_bond', balance: '50000000000' }];
     card();
     expect(await screen.findByText('200000 KEEL')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Yes' }));
