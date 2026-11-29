@@ -5,6 +5,21 @@ Dates are UTC.
 
 ## Unreleased
 
+- Chain: **governance cannot pause itself** (2026-11-29). A
+  `PauseModule` proposal that names `gov`, or a name no action belongs
+  to, is refused when it is proposed: governance is what lifts a pause,
+  and a misspelt module used to pass and pause nothing. A proposal's
+  token contract and Bitcoin header are accepted as hex as well as bytes,
+  so a `SetTokenContract` proposed from the explorer is no longer refused
+  by the node.
+- Explorer: the New proposal form offers every module to pause (it listed
+  8 of 17), has a text-only proposal, and checks a token contract is 20
+  bytes.
+- Docs: every example in the command line reference is now a command
+  that runs as written once its placeholders are filled: `keel sign`
+  examples carry `--secret`, and the commands whose usage line made a
+  poor example (orders, offers, custody, the house quote, genesis, the
+  node, the observer, the signer) have one written by hand.
 - Explorer: **every kind of proposal from the Governance page**
   (2026-11-29). The form that proposed a parameter change is now "New
   proposal": a treasury spend, the attester, arbitrator and observer

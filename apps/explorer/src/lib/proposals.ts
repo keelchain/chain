@@ -29,11 +29,29 @@ export interface ProposalForm {
 }
 
 export type Values = Record<string, string>;
-export type Built = { ok: true; kind: Record<string, unknown> } | { ok: false; error: string };
+export type Built = { ok: true; kind: Record<string, unknown> | 'Text' } | { ok: false; error: string };
 
 const ADDRESS = /^[0-9a-f]{64}$/;
-/** Modules a `PauseModule` proposal can name (`Action::module`). */
-export const MODULES = ['budgets', 'disputes', 'lightning', 'markets', 'sessions', 'stable', 'tokens', 'vaults'] as const;
+/** Modules a `PauseModule` proposal can name: `Action::MODULES` on the chain, without `gov`, which cannot pause itself. */
+export const MODULES = [
+  'arbitration',
+  'attest',
+  'budgets',
+  'clients',
+  'custody',
+  'disputes',
+  'lightning',
+  'liquidity',
+  'market_p2p',
+  'markets',
+  'pools',
+  'recovery',
+  'sessions',
+  'stable',
+  'staking',
+  'tokens',
+  'vaults',
+] as const;
 
 export const PROPOSAL_FORMS: ProposalForm[] = [
   {
@@ -104,7 +122,7 @@ export const PROPOSAL_FORMS: ProposalForm[] = [
     summary: "Sets the external contract the observers credit as this asset.",
     fields: [
       { name: 'asset', label: 'Asset', type: 'text', placeholder: 'ETH.USDT' },
-      { name: 'contract', label: 'Contract', type: 'hex', hint: 'The contract address as hex bytes, without 0x.' },
+      { name: 'contract', label: 'Contract', type: 'hex', hint: 'The 20 bytes of the contract address as 40 hex characters. For a Tron contract, the hex form without its leading 41.' },
     ],
     title: (v) => `Set the contract of ${v.asset}`,
   },
@@ -145,6 +163,13 @@ export const PROPOSAL_FORMS: ProposalForm[] = [
       { name: 'height', label: 'At block', type: 'amount', hint: 'Must be above the current height.' },
     ],
     title: (v) => `Upgrade to ${v.version} at block ${v.height}`,
+  },
+  {
+    kind: 'Text',
+    label: 'Text only (a signal vote)',
+    summary: 'Changes nothing on the chain when it passes: the title and description are what is voted on.',
+    fields: [],
+    title: () => '',
   },
   {
     kind: 'Json',
@@ -220,6 +245,9 @@ export function buildKind(kind: string, values: Values): Built {
     out[field.name] = parsed.value;
   }
   if (kind === 'Json') return { ok: true, kind: out.json as Record<string, unknown> };
+  // A unit variant: the chain takes the bare name, not an object.
+  if (kind === 'Text') return { ok: true, kind: 'Text' };
+  if (kind === 'SetTokenContract' && (out.contract as string).length !== 40) return { ok: false, error: 'Contract: 20 bytes, which is 40 hex characters' };
   if (kind === 'TreasurySpend' && out.amount === 0n) return { ok: false, error: 'Amount: must be above zero' };
   if (kind === 'RegisterAsset' && (out.decimals as number) > 30) return { ok: false, error: 'Decimals: at most 30' };
   if (kind === 'PauseModule' && !(MODULES as readonly string[]).includes(out.module as string)) {

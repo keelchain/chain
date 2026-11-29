@@ -421,6 +421,28 @@ impl Action {
         )
     }
 
+    /// Every name `module` returns: what a `PauseModule` proposal may name.
+    pub const MODULES: &'static [&'static str] = &[
+        "arbitration",
+        "attest",
+        "budgets",
+        "clients",
+        "custody",
+        "disputes",
+        "gov",
+        "lightning",
+        "liquidity",
+        "market_p2p",
+        "markets",
+        "pools",
+        "recovery",
+        "sessions",
+        "stable",
+        "staking",
+        "tokens",
+        "vaults",
+    ];
+
     pub fn module(&self) -> &'static str {
         match self {
             Action::Transfer(_) => "tokens",
@@ -1009,6 +1031,7 @@ pub enum ProposalKind {
     /// ERC-20 / TRC-20 contract behind a vault asset (20 bytes).
     SetTokenContract {
         asset: Asset,
+        #[serde(deserialize_with = "crate::hexbytes::deserialize")]
         contract: Vec<u8>,
     },
     /// Bar an address from ruling any dispute, named or fallback.
@@ -1023,6 +1046,7 @@ pub struct BtcCheckpoint {
     pub network: u8,
     pub height: u64,
     /// 80-byte header at `height`.
+    #[serde(deserialize_with = "crate::hexbytes::deserialize")]
     pub header: Vec<u8>,
     /// Timestamp of the first block of the retarget period containing
     /// `height` (needed to check the next retarget).

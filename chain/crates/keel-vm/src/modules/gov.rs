@@ -253,6 +253,15 @@ fn validate_kind(state: &State, kind: &ProposalKind) -> Result<(), VmError> {
         {
             return Err(VmError::Invalid("bad basket asset".into()));
         }
+        // Governance is what lifts a pause, so it cannot pause itself; and
+        // a name no action carries would pass and pause nothing.
+        ProposalKind::PauseModule { module, .. }
+            if module == "gov" || !keel_actions::Action::MODULES.contains(&module.as_str()) =>
+        {
+            return Err(VmError::Invalid(format!(
+                "cannot pause {module}: not a module, or governance itself"
+            )));
+        }
         _ => {}
     }
     Ok(())

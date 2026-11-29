@@ -98,9 +98,7 @@ enum Cmd {
 #[derive(Subcommand, Debug, Clone)]
 enum ActionCmd {
     /// Ask the chain for a deposit address on an external chain (BTC, ETH, TRON, BSC, SOL).
-    DepositAddress {
-        chain: String,
-    },
+    DepositAddress { chain: String },
     /// Send an asset from your spendable balance to another account. `--memo` is a note for people, not for matching.
     Transfer {
         to: String,
@@ -143,30 +141,20 @@ enum ActionCmd {
         valid_until: u64,
     },
     /// Buy extra action capacity for today with KEEL.
-    BuyBudget {
-        actions: u64,
-    },
+    BuyBudget { actions: u64 },
     /// Lock KEEL (in orcas) for action capacity; the first lock of an
     /// address is free when it locks at least `budget.free_lock_min_keel`.
-    LockBudget {
-        amount: Amount,
-    },
+    LockBudget { amount: Amount },
     /// Start returning locked KEEL (in orcas); it arrives after
     /// `budget.unlock_delay_secs`.
-    UnlockBudget {
-        amount: Amount,
-    },
+    UnlockBudget { amount: Amount },
     /// A client buys a plan period at this tier (1-based), starting now.
     /// Its account must have the tier's KEEL locked and hold the fee in
     /// the stable asset. A higher tier than the running one upgrades.
-    BuyPlan {
-        tier: u8,
-    },
+    BuyPlan { tier: u8 },
     /// The tier a client's plan renews at when its period ends; 0 stops
     /// renewal.
-    SetPlanRenewal {
-        tier: u8,
-    },
+    SetPlanRenewal { tier: u8 },
     /// A client's public profile: the name it is listed under, which no
     /// other client may hold, its website and a logo. The website shows as
     /// verified once `https://<website>/.well-known/keel.txt` contains the
@@ -188,9 +176,7 @@ enum ActionCmd {
     #[command(subcommand)]
     Liquidity(LiquidityCmd),
     /// Raw action JSON (keel_actions::Action serde form).
-    Raw {
-        json: String,
-    },
+    Raw { json: String },
 }
 
 #[derive(Subcommand, Debug, Clone)]
@@ -249,22 +235,15 @@ enum OrderCmd {
         client_id: Option<u64>,
     },
     /// Cancel one of your open orders.
-    Cancel {
-        order_id: u64,
-    },
+    Cancel { order_id: u64 },
 }
 
 #[derive(Subcommand, Debug, Clone)]
 enum OfferCmd {
     /// Create from an OfferSpec JSON file or inline JSON.
-    Create {
-        spec: String,
-    },
+    Create { spec: String },
     /// Replace the terms of one of your offers.
-    Update {
-        offer_id: u64,
-        spec: String,
-    },
+    Update { offer_id: u64, spec: String },
     /// Pause or resume one of your offers.
     Pause {
         offer_id: u64,
@@ -272,9 +251,7 @@ enum OfferCmd {
         resume: bool,
     },
     /// Close one of your offers; its KEEL deposit comes back.
-    Close {
-        offer_id: u64,
-    },
+    Close { offer_id: u64 },
 }
 
 #[derive(Subcommand, Debug, Clone)]
@@ -294,13 +271,9 @@ enum TradeCmd {
         proof_hash: Option<String>,
     },
     /// Seller: release the escrow to the buyer.
-    Release {
-        trade_id: u64,
-    },
+    Release { trade_id: u64 },
     /// Cancel a trade: the buyer before paying, or anyone once the payment window has passed unpaid.
-    Cancel {
-        trade_id: u64,
-    },
+    Cancel { trade_id: u64 },
     /// Open a dispute on a paid trade, for its arbitrator to rule on.
     Dispute {
         trade_id: u64,
@@ -318,20 +291,11 @@ enum StakeCmd {
         consensus_key: Option<String>,
     },
     /// Start returning a bond; it arrives after the unbonding period.
-    Unbond {
-        role: String,
-        amount: Amount,
-    },
+    Unbond { role: String, amount: Amount },
     /// Delegate KEEL to a validator: it adds to that validator's power and voting weight, and earns you a share of its rewards.
-    Delegate {
-        validator: String,
-        amount: Amount,
-    },
+    Delegate { validator: String, amount: Amount },
     /// Withdraw a delegation; it arrives after the unbonding period.
-    Undelegate {
-        validator: String,
-        amount: Amount,
-    },
+    Undelegate { validator: String, amount: Amount },
     /// Claim the staking rewards you have accrued.
     Claim,
 }
@@ -467,14 +431,9 @@ enum GovCmd {
         description: String,
     },
     /// Vote on an open proposal with your bonded KEEL: Yes, No, Abstain or Veto. A later vote replaces an earlier one.
-    Vote {
-        proposal_id: u64,
-        choice: String,
-    },
+    Vote { proposal_id: u64, choice: String },
     /// Execute a proposal that passed, once its timelock is over. Anyone may.
-    Execute {
-        proposal_id: u64,
-    },
+    Execute { proposal_id: u64 },
 }
 
 fn read_json_arg(s: &str) -> anyhow::Result<Value> {

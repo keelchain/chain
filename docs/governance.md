@@ -268,6 +268,10 @@ basket entry and its cap; pause a module until a height; bind a token
 contract to an asset; set the Bitcoin or Ethereum light-client checkpoint;
 ban an arbitrator; or carry text only.
 
+A pause names one module (`markets`, `market_p2p`, `custody`, `vaults` and
+so on; the explorer's form lists them all). Governance itself cannot be
+paused, since a vote is the only thing that lifts a pause early.
+
 ### Making one: a treasury payment, step by step
 
 Every kind goes the same way: propose, vote, execute. On the explorer's

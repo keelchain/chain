@@ -116,6 +116,10 @@ export function ProposeCard() {
       return;
     }
     const name = title.trim() || form.title(values);
+    if (!name) {
+      setInvalid('Title: a text proposal is its title and description, so it needs a title');
+      return;
+    }
     void run({ Propose: { title: name, description: description.trim(), kind: built.kind } }, `Propose: ${name}`);
   };
   return (

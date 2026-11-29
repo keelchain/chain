@@ -539,3 +539,21 @@ fn emit_ts_vectors() {
     }
     std::fs::write(path, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
 }
+
+/// `Action::MODULES` is what a `PauseModule` proposal may name, so it has
+/// to hold the module of every action; and a hex string is accepted where
+/// a proposal carries bytes, as a web form sends them.
+#[test]
+fn every_action_module_is_listed_and_bytes_read_from_hex() {
+    for (name, action) in vectors() {
+        assert!(Action::MODULES.contains(&action.module()), "{name}");
+    }
+    let kind: keel_actions::ProposalKind = serde_json::from_str(
+        r#"{"SetTokenContract":{"asset":"ETH.USDT","contract":"dac17f958d2ee523a2206206994597c13d831ec7"}}"#,
+    )
+    .unwrap();
+    assert!(matches!(
+        kind,
+        keel_actions::ProposalKind::SetTokenContract { contract, .. } if contract.len() == 20 && contract[0] == 0xda
+    ));
+}

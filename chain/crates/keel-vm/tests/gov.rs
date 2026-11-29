@@ -545,6 +545,19 @@ fn membership_basket_pause_upgrade_and_listing_kinds() {
     }))]);
     assert!(matches!(err(&r[0]), VmError::Invalid(_)));
 
+    // Governance cannot pause itself, and a name no action carries is refused.
+    for module in ["gov", "market", ""] {
+        let (r, _) = c.block(&[actors[ALICE].act(Action::Propose(keel_actions::Proposal {
+            title: "pause".into(),
+            description: String::new(),
+            kind: ProposalKind::PauseModule {
+                module: module.into(),
+                until_height: c.height + 200,
+            },
+        }))]);
+        assert!(matches!(err(&r[0]), VmError::Invalid(_)), "{module}");
+    }
+
     // Pausing markets makes every markets action fail with Paused until the height.
     let until = c.height + 200;
     let (_, r) = run(

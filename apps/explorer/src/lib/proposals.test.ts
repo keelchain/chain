@@ -62,4 +62,20 @@ describe('proposal forms', () => {
       expect(typeof f.title(Object.fromEntries(f.fields.map((x) => [x.name, '1'])))).toBe('string');
     }
   });
+
+  it('builds a text proposal as the bare name the chain takes', () => {
+    expect(buildKind('Text', {})).toEqual({ ok: true, kind: 'Text' });
+    expect(formFor('Text').title({})).toBe('');
+  });
+
+  it('takes a token contract of exactly 20 bytes', () => {
+    expect(buildKind('SetTokenContract', { asset: 'ETH.USDT', contract: 'dac17f' })).toMatchObject({ ok: false, error: expect.stringContaining('20 bytes') });
+  });
+
+  it('pauses any module an action belongs to, but not governance', () => {
+    for (const module of ['market_p2p', 'custody', 'clients', 'staking']) {
+      expect(buildKind('PauseModule', { module, until_height: '9000' })).toEqual({ ok: true, kind: { PauseModule: { module, until_height: 9000n } } });
+    }
+    expect(buildKind('PauseModule', { module: 'gov', until_height: '9000' })).toMatchObject({ ok: false });
+  });
 });

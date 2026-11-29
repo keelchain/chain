@@ -43,6 +43,65 @@ SAMPLE = {
     "MESSAGE": '"hello"', "NAME": '"Acme Exchange"', "SCOPE": "client-ops", "SECRET": "$KEEL_SECRET",
 }
 
+OFFER = (
+    '\'{"side":"sell","asset":"KEEL","fiat_currency":"EUR","payment_method":"SEPA","margin_bps":100,'
+    '"fixed_price":null,"min_amount":1000000,"max_amount":100000000,"payment_window_secs":1800,"country":null,'
+    '"min_tier":0,"terms":"Bank transfer in your own name.","instructions_hash":"<64 hex>"}\''
+)
+
+# Arguments written by hand where the usage line alone gives a poor example:
+# the options that matter, and values in the format the command takes. Keyed
+# by the command, without `keel send` / `keel sign` for an action. A command
+# that is not here gets its example from its usage line and SAMPLE.
+EXAMPLES = {
+    "keel genesis-from-export": "--export balances.csv --addresses addresses.json --validators validators.json --reserves reserves.json --out genesis.json",
+    "keel genesis-build": "--validator <consensus key>:<address>:1000000000000 --observer <address> --attester <address> --fund <address>:KEEL:5000000000 --out genesis.json",
+    "keel load": "--accounts 100 --per-account 200 --threads 16",
+    "keel book": "BTC-USDT --depth 10",
+    "keel ensure-capacity": "--secret $KEEL_SECRET --keel 100",
+    "order place": "BTC-USDT sell --price 65000000000 --quantity 100000",
+    "offer create": OFFER,
+    "offer update": "12 " + OFFER,
+    "trade start": "12 1000000 95000 --instructions-hash <64 hex>",
+    "trade paid": "34 --proof-hash <64 hex>",
+    "trade dispute": "34 <64 hex>",
+    "withdraw": "TRON.USDT <tron address> 1000000",
+    "stake bond": "validator 1000000000000 --consensus-key <consensus key>",
+    "gov propose": SAMPLE["TITLE"] + " " + SAMPLE["KIND"] + ' --description "Invoice 14, paid on delivery."',
+    "custody register": "TRON --public-key <33-byte key hex> --chain-code <64 hex> --signer-url https://signer.example.com",
+    "custody address": "TRON <client address> --owner <user address>",
+    "custody withdraw": "TRON.TRX <tron address> 1000000",
+    "custody swap": "USDT 1000000 --to deposit --on-behalf-of <user address>",
+    "custody withdraw-usdt": "TRON.USDT <tron address> 1000000",
+    "custody pay-out": "<user address> USDT <tron address> 1000000 --via TRON.USDT --fee <fee account address>=50000",
+    "custody hold-deposits": "on",
+    "custody release": "<user address> USDT 1000000",
+    "custody transfer": "USDT --to <buyer address>=1000000 --on-behalf-of <seller address> --memo trade-34",
+    "custody rotate": "TRON --public-key <33-byte key hex> --chain-code <64 hex> --signer-url https://signer-2.example.com",
+    "custody retire": "TRON <client address> 1",
+    "session authorize": "<session key address> --scope client-ops --expires-in-secs 2505600",
+    "house-quote": "BTC-USDT --bid 100000@64900000000 --ask 100000@65100000000 --valid-until 120000",
+    "buy-budget": "500",
+    "lock-budget": "100000000",
+    "unlock-budget": "100000000",
+    "client-profile": '--name "Acme Exchange" --website acme.example --logo https://acme.example/logo.png',
+    "lightning register": "<lightning node id>",
+    "lightning fund": "1000000 <observer address>",
+    "lightning sweep": "<bitcoin tx id> 1000000",
+    "liquidity deposit": "USDT 1000000000",
+    "liquidity withdraw": "1000000",
+    "keel-node": "--me 0@3000 --participants 0,1,2,3 --devnet --storage-dir /var/lib/keel/0",
+    "keel-observer run": "--config observer.toml",
+    "keel-observer dev-signer": "--seed 1 --listen 127.0.0.1:7300",
+    "keel-observer addresses": "--config observer.toml --chain TRON",
+    "keel-observer register-vault": "--config observer.toml --chain TRON --public-key <33-byte key hex> --chain-code <64 hex> --signers <address>,<address>,<address> --threshold 2",
+    "keel-indexer": "--network testnet --node-rpc http://127.0.0.1:5000 --database-url postgres://keel:<password>@localhost/keel_indexer --listen 127.0.0.1:6100",
+    "keel-tss gen-primes": "--out primes.json",
+    "keel-tss keygen": "--index 0 --n 3 --t 2 --peers 10.0.0.1:7200,10.0.0.2:7200,10.0.0.3:7200 --eid vault-2026-11 --out share-0.json --primes primes.json",
+    "keel-tss pubkey": "--share share-0.json",
+    "keel-tss serve": "--share share-0.json --peers 10.0.0.1:7200,10.0.0.2:7200,10.0.0.3:7200 --http 127.0.0.1:7100 --policy-rpc http://127.0.0.1:5000",
+}
+
 
 def run_help(binary, path):
     args = [os.path.join(TARGET, binary)] + path + ["--help"]
@@ -70,14 +129,20 @@ def walk(binary, path, out):
 
 
 def example(binary, path, text):
+    action = binary == "keel" and path[:1] in (["send"], ["sign"])
+    prefix = f"keel {path[0]} --secret $KEEL_SECRET" if action else binary
+    key = " ".join(path[1:]) if action else " ".join([binary] + path)
+    if key in EXAMPLES:
+        rest = path[1:] if action else path
+        return " ".join(x for x in [prefix] + rest + [EXAMPLES[key]] if x)
     usage = next((line for line in text.split("\n") if line.startswith("Usage:")), "")
     u = usage.replace("Usage:", "").strip()
     u = re.sub(r"\s*\[OPTIONS\]", "", u)
     u = re.sub(r"\[[A-Z_]+\](\.\.\.)?", "", u)
     u = re.sub(r"<([A-Z_]+)>(\.\.\.)?", lambda m: SAMPLE.get(m.group(1), "<" + m.group(1).lower().replace("_", " ") + ">"), u)
-    # The usage line of a `keel send` subcommand leaves out what `send` itself needs.
-    if binary == "keel" and path[:1] == ["send"] and "--secret" not in u:
-        u = u.replace("keel send", "keel send --secret $KEEL_SECRET", 1)
+    # The usage line of a nested `keel send` / `keel sign` command leaves out the key its parent needs.
+    if action and "--secret" not in u:
+        u = u.replace(f"keel {path[0]}", prefix, 1)
     return re.sub(r"\s+", " ", u).strip()
 
 
