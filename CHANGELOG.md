@@ -5,6 +5,13 @@ Dates are UTC.
 
 ## Unreleased
 
+- Explorer: **your bond on the Governance page** (2026-11-29). A
+  connected account with bonded KEEL sees its voting weight and can
+  unbond part or all of an arbitrator bond, with the amount checked
+  against the bond and the minimum that must stay, and the time it takes
+  to come back. Fix: the Vote card read only a validator's bond, so an
+  account that had bonded as arbitrator was shown no weight and could not
+  vote from the page.
 - Explorer: **bond KEEL to vote, from the proposal's page** (2026-11-29).
   The Vote card shows the connected account's voting weight. An account
   with nothing bonded is told why it cannot vote (held KEEL and KEEL

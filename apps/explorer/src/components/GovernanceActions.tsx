@@ -240,7 +240,7 @@ function useStake() {
       const a = (await w.rpc.account(address!)) as { balances?: { asset: string; account_type: string; balance: string }[] };
       const of = (type: string) => BigInt(a.balances?.find((b) => b.asset === 'KEEL' && b.account_type === type)?.balance ?? '0');
       // A bond sits in the account of its role (`staking::bond_type`); all three vote.
-      return { bonded: of('stake_bond') + of('observer_bond') + of('arbitrator_bond'), spendable: of('deposit') };
+      return { bonded: of('stake_bond') + of('observer_bond') + of('arbitrator_bond'), arbitrator: of('arbitrator_bond'), spendable: of('deposit') };
     },
   });
 }
@@ -297,6 +297,72 @@ function BondToVote({ bonded, spendable }: { bonded: bigint; spendable: bigint }
       </div>
       <ReceiptLine r={receipt} />
     </form>
+  );
+}
+
+/** What is wrong with unbonding `text` KEEL of an arbitrator bond, or null. */
+export function unbondProblem(text: string, bonded: bigint, min: bigint): string | null {
+  if (text.trim() === '') return null;
+  if (!/^\d+(\.\d+)?$/.test(text.trim())) return 'A number of KEEL, such as 50000.';
+  const value = toSmallest(text, KEEL);
+  if (value === null) return 'KEEL has 6 decimal places at most.';
+  if (value === 0n) return 'Must be above zero.';
+  if (value > bonded) return `You have ${fromSmallest(bonded, KEEL)} KEEL bonded.`;
+  const left = bonded - value;
+  if (left > 0n && left < min) return `What stays bonded must be at least ${fromSmallest(min, KEEL)} KEEL: unbond less, or all ${fromSmallest(bonded, KEEL)}.`;
+  return null;
+}
+
+/** The connected account's bond on the Governance page: what it votes with, and how to take it back. */
+export function StakeCard() {
+  const { w, run, busy, error, receipt } = useGovAction();
+  const stake = useStake();
+  const params = useChainParams();
+  const live = params.data?.params as Record<string, unknown> | undefined;
+  const min = BigInt(String(live?.['min_arbitrator_bond'] ?? '0'));
+  const blocks = live?.['unbonding_blocks'] === undefined ? null : Number(live['unbonding_blocks']);
+  const [amount, setAmount] = useState('');
+  if (!w.account || !stake.data || stake.data.bonded === 0n) return null;
+  const mine = stake.data.arbitrator;
+  const problem = unbondProblem(amount, mine, min);
+  const value = toSmallest(amount, KEEL);
+  // Blocks come every five seconds.
+  const days = blocks === null ? null : (blocks * 5) / 86_400;
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (problem || value === null) return;
+    void run({ Unbond: { role: 'Arbitrator', amount: value } }, `Unbond ${amount.trim()} KEEL`);
+  };
+  return (
+    <Card title={<h2>Your bond</h2>}>
+      <p className="small">
+        Your voting weight: <strong>{fromSmallest(stake.data.bonded, KEEL)} KEEL</strong> bonded.
+      </p>
+      {mine === 0n ? (
+        <p className="text-2 small">This bond belongs to a validator or an observer role; it is unbonded with that role, from the command line.</p>
+      ) : (
+        <form className="form" onSubmit={submit}>
+          <p className="text-2 small">
+            Unbonding stops the amount voting at once and returns it to your balance after {blocks === null ? 'the unbonding period' : `${blocks.toLocaleString('en-US')} blocks${days !== null ? `, about ${days.toFixed(1)} days` : ''}`}. Until then it cannot be spent or bonded again.
+          </p>
+          <label className="field">
+            <span className="field-label">KEEL to unbond</span>
+            <input className="input mono" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder={fromSmallest(mine, KEEL)} aria-invalid={problem !== null} required />
+            {problem && <span className="small down">{problem}</span>}
+          </label>
+          <div className="row">
+            <button type="button" className="btn" onClick={() => setAmount(fromSmallest(mine, KEEL))}>
+              All
+            </button>
+            <button type="submit" className="btn primary" disabled={busy || problem !== null || amount.trim() === ''}>
+              {busy ? 'Waiting for the wallet…' : 'Unbond'}
+            </button>
+            {error && <span className="small down">{error}</span>}
+          </div>
+          <ReceiptLine r={receipt} />
+        </form>
+      )}
+    </Card>
   );
 }
 

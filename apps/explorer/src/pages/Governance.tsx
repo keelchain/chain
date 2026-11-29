@@ -2,7 +2,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useParams as useChainParams, useProposal, useProposals } from '../api/hooks';
 import type { Proposal, Tally } from '../api/types';
 import { FieldValue } from '../components/FieldValue';
-import { ProposalActions, ProposeCard } from '../components/GovernanceActions';
+import { ProposalActions, ProposeCard, StakeCard } from '../components/GovernanceActions';
 import { AddressLink, Amount, Badge, BlockLink, Card, ErrorState, KV, Loading, StatTile, StatusBadge, TxLink } from '../components/ui';
 import { decodeAction } from '../lib/decode';
 import { formatAmount, formatInt, formatPercent, sentence } from '../lib/format';
@@ -71,6 +71,7 @@ export function GovernancePage() {
         <StatTile label="Rejected or vetoed" value={formatInt(list.filter((p) => p.status === 'rejected' || p.status === 'vetoed').length)} />
       </div>
       <ProposeCard />
+      <StakeCard />
       <Card flush>
         <div className="table-wrap">
           <table className="tbl">

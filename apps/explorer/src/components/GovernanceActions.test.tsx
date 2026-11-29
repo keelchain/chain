@@ -21,7 +21,7 @@ vi.mock('../api/hooks', () => ({
 }));
 vi.mock('../network/NetworkContext', () => ({ useHref: () => (p: string) => `/testnet${p}` }));
 
-import { ProposalActions, ProposeCard, bondProblem } from './GovernanceActions';
+import { ProposalActions, ProposeCard, StakeCard, bondProblem, unbondProblem } from './GovernanceActions';
 
 const TO = 'bb'.repeat(32);
 function mount() {
@@ -191,5 +191,50 @@ describe('voting', () => {
     expect(bondProblem('5', 0n, 10n * K, 5n * K)).toBeNull();
     // Adding to an existing bond has no minimum of its own.
     expect(bondProblem('1', 5n * K, 10n * K, 5n * K)).toBeNull();
+  });
+});
+
+describe('your bond', () => {
+  const card = () =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <StakeCard />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  beforeEach(() => {
+    signAndSubmit.mockReset();
+    signAndSubmit.mockResolvedValue({ ok: true, tx_id: 'cc'.repeat(32), error: null, events: [] });
+    account = { address: 'aa'.repeat(32) };
+  });
+
+  it('is not shown to an account with nothing bonded', async () => {
+    balances = [{ asset: 'KEEL', account_type: 'deposit', balance: '502000000000' }];
+    const { container } = card();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(container.textContent).toBe('');
+  });
+
+  it('unbonds part or all of an arbitrator bond, and says when it comes back', async () => {
+    balances = [{ asset: 'KEEL', account_type: 'arbitrator_bond', balance: '150000000000' }];
+    card();
+    expect(await screen.findByText('150000 KEEL')).toBeTruthy();
+    expect(screen.getByText(/after 100,000 blocks, about 5\.8 days/)).toBeTruthy();
+    const amount = screen.getByLabelText(/KEEL to unbond/);
+    fireEvent.change(amount, { target: { value: '120000' } });
+    expect(screen.getByText(/What stays bonded must be at least 50000 KEEL: unbond less, or all 150000\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Unbond' }));
+    await waitFor(() => expect(signAndSubmit).toHaveBeenCalledTimes(1));
+    expect(signAndSubmit.mock.calls[0]![0]).toEqual({ Unbond: { role: 'Arbitrator', amount: 150_000_000_000n } });
+  });
+
+  it('checks an unbond amount', () => {
+    const K = 1_000_000n;
+    expect(unbondProblem('100', 150n * K, 50n * K)).toBeNull();
+    expect(unbondProblem('150', 150n * K, 50n * K)).toBeNull();
+    expect(unbondProblem('151', 150n * K, 50n * K)).toBe('You have 150 KEEL bonded.');
+    expect(unbondProblem('0', 150n * K, 50n * K)).toBe('Must be above zero.');
   });
 });
