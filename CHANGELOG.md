@@ -5,6 +5,25 @@ Dates are UTC.
 
 ## Unreleased
 
+- Chain: **upgrades without a restart** (2026-11-29). The three kinds of
+  change that meant restarting a network from genesis no longer have to.
+  - *State layout.* A snapshot now stores each field of the state as its
+    own section, and `migrate.rs` brings an older snapshot forward one
+    step per schema. A build reads every schema since its baseline
+    (schema 21, which is this format).
+  - *Behaviour.* Unchanged mechanism (`SoftwareUpgrade`, an activation
+    height, `gov::feature_active`), now enforced: `tests/replay.rs`
+    replays a recorded stretch of chain and fails if any block hash
+    differs, so an ungated change cannot ship.
+  - *Encoding.* The order of actions, proposal kinds, events and errors
+    is frozen and append-only (`tests/encoding.rs`), and a checked-in
+    action vector may not change its bytes.
+  - A node that finds a snapshot from a layout it cannot read now stops
+    with an error; it used to fall back to an older snapshot or to
+    genesis and replay under its own rules.
+  The snapshot format itself changed, so this one build still needs the
+  testnet restarted. `docs/upgrades.md` is the public page; the rules for
+  a change are in `docs/dev-rules.md`.
 - Docs: **written to stay true at mainnet** (2026-11-29). The published
   pages no longer carry decision dates or "it used to be" history; that
   is what this file is for. A new page, `endpoints.md`, lists each

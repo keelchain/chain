@@ -537,6 +537,28 @@ fn emit_ts_vectors() {
     if let Some(dir) = std::path::Path::new(path).parent() {
         let _ = std::fs::create_dir_all(dir);
     }
+    // The vectors already checked in are bytes that exist in blocks: an
+    // action keeps its encoding for ever. New vectors are appended (the
+    // nonce is the position, so one inserted earlier would move the rest).
+    if let Ok(old) = std::fs::read_to_string(path) {
+        let old: serde_json::Value = serde_json::from_str(&old).unwrap();
+        let old = old["vectors"].as_array().cloned().unwrap_or_default();
+        let new = doc["vectors"].as_array().unwrap();
+        assert!(
+            new.len() >= old.len(),
+            "a vector was removed: an action's encoding is never dropped"
+        );
+        for (was, is) in old.iter().zip(new) {
+            assert_eq!(
+                (&was["name"], &was["action_borsh"], &was["envelope_borsh"]),
+                (&is["name"], &is["action_borsh"], &is["envelope_borsh"]),
+                "the encoding of {} changed, or a vector was inserted before it: \
+                 actions already signed would no longer decode. Add fields as a new action, \
+                 and new vectors at the end",
+                was["name"]
+            );
+        }
+    }
     std::fs::write(path, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
 }
 

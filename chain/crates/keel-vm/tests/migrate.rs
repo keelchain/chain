@@ -1,7 +1,8 @@
-//! Snapshot framing: a snapshot round-trips through its header, a snapshot
-//! of any other schema is refused, and the checked-in fixture of the
-//! current schema (a devnet genesis) loads. There is no migration path
-//! before mainnet: a layout change restarts the networks from genesis.
+//! Snapshot framing and the fixtures every build must keep reading: a
+//! snapshot round-trips through its header, schemas outside
+//! `BASELINE..=SCHEMA` are refused, and the checked-in snapshot of every
+//! schema from the baseline to this build's loads here, brought forward by
+//! the steps in `migrate.rs`.
 #![allow(clippy::unwrap_used)]
 
 use keel_actions::CHAIN_ID_DEVNET;
@@ -40,35 +41,69 @@ fn snapshot_has_header_and_round_trips() {
 #[test]
 fn other_schemas_are_refused() {
     let state = genesis_state();
-    let payload = borsh::to_vec(&state).unwrap();
-    let mut newer = Vec::new();
-    newer.extend_from_slice(migrate::MAGIC);
-    newer.extend_from_slice(&(migrate::SCHEMA + 1).to_le_bytes());
-    newer.extend_from_slice(&payload);
-    assert!(State::restore(&newer).is_none());
+    let payload = borsh::to_vec(&state.to_sections()).unwrap();
+    let framed = |schema: u32| {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(migrate::MAGIC);
+        bytes.extend_from_slice(&schema.to_le_bytes());
+        bytes.extend_from_slice(&payload);
+        bytes
+    };
+    assert!(State::restore(&framed(migrate::SCHEMA)).is_some());
+    assert!(State::restore(&framed(migrate::SCHEMA + 1)).is_none());
+    assert!(State::restore(&framed(migrate::BASELINE - 1)).is_none());
     // Headerless bytes are schema 0: refused as well.
     assert!(State::restore(&payload).is_none());
 }
 
-/// A fixture of the current schema, written the first time this runs after
-/// a schema bump (or with `KEEL_WRITE_FIXTURES=1`). It is the only fixture:
-/// older ones were deleted with the migration path.
+/// One snapshot per schema, from the baseline to this build's. A fixture
+/// is written once, the first time a build of its schema runs this test,
+/// and never rewritten: the next build has to read the bytes the previous
+/// one wrote. If the fixture of the current schema stops loading, the
+/// layout changed without a schema bump and a step.
 #[test]
-fn the_current_schema_fixture_loads() {
-    let path = fixtures_dir().join(format!("snapshot-schema{}-devnet.bin", migrate::SCHEMA));
-    if std::env::var_os("KEEL_WRITE_FIXTURES").is_some() || !path.exists() {
-        std::fs::create_dir_all(fixtures_dir()).unwrap();
-        std::fs::write(&path, genesis_state().snapshot()).unwrap();
-    }
-    let bytes = std::fs::read(&path).unwrap();
-    let state = State::restore(&bytes).expect("fixture of the current schema loads");
-    assert!(state.ledger.audit().mismatches.is_empty());
-    for entry in std::fs::read_dir(fixtures_dir()).unwrap() {
-        let name = entry.unwrap().file_name().to_string_lossy().to_string();
+fn every_schema_since_the_baseline_still_loads() {
+    let name = |schema: u32| format!("snapshot-schema{schema}-devnet.bin");
+    let current = fixtures_dir().join(name(migrate::SCHEMA));
+    if !current.exists() {
         assert!(
-            !name.starts_with("snapshot-schema")
-                || name == path.file_name().unwrap().to_string_lossy(),
-            "{name}: fixtures of other schemas must not exist"
+            std::env::var_os("CI").is_none(),
+            "{}: the recorded fixture is not in the repository; it is written on a developer's machine and committed",
+            current.display()
         );
+        std::fs::create_dir_all(fixtures_dir()).unwrap();
+        std::fs::write(&current, genesis_state().snapshot()).unwrap();
+    }
+    for schema in migrate::BASELINE..=migrate::SCHEMA {
+        let path = fixtures_dir().join(name(schema));
+        let bytes = std::fs::read(&path).unwrap_or_else(|_| {
+            panic!(
+                "{} is missing: the snapshot of every schema since the baseline is kept",
+                path.display()
+            )
+        });
+        assert_eq!(migrate::split(&bytes).0, schema);
+        let state = State::restore(&bytes).unwrap_or_else(|| {
+            panic!(
+                "{} no longer loads: a layout change needs a schema bump and a step in migrate.rs",
+                path.display()
+            )
+        });
+        assert!(state.ledger.audit().mismatches.is_empty());
+        assert_eq!(state.chain_id, CHAIN_ID_DEVNET);
+    }
+    // Nothing from before the baseline is kept: no build reads it.
+    for entry in std::fs::read_dir(fixtures_dir()).unwrap() {
+        let file = entry.unwrap().file_name().to_string_lossy().to_string();
+        if let Some(schema) = file
+            .strip_prefix("snapshot-schema")
+            .and_then(|rest| rest.split('-').next())
+            .and_then(|n| n.parse::<u32>().ok())
+        {
+            assert!(
+                (migrate::BASELINE..=migrate::SCHEMA).contains(&schema),
+                "{file}: outside the schemas this build reads"
+            );
+        }
     }
 }

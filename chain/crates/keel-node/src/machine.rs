@@ -564,9 +564,33 @@ impl Storage {
         let mut snaps = Self::snapshots_in(&self.dir)?;
         snaps.sort();
         while let Some((h, p)) = snaps.pop() {
-            match fs::read(&p).ok().and_then(|b| State::restore(&b)) {
-                Some(s) => return Ok(Some((h, s))),
-                None => warn!(path = %p.display(), "snapshot unreadable; trying older"),
+            let Ok(bytes) = fs::read(&p) else {
+                warn!(path = %p.display(), "snapshot unreadable; trying older");
+                continue;
+            };
+            let (schema, payload) = keel_vm::migrate::split(&bytes);
+            match keel_vm::migrate::read(schema, payload) {
+                Ok(s) => {
+                    if schema != keel_vm::migrate::SCHEMA {
+                        info!(
+                            height = h,
+                            from = schema,
+                            to = keel_vm::migrate::SCHEMA,
+                            "snapshot brought forward to this build's layout"
+                        );
+                    }
+                    return Ok(Some((h, s)));
+                }
+                // A damaged file: an older snapshot plus the journal above
+                // it gives the same state.
+                Err(e @ keel_vm::migrate::Unreadable::Corrupt { .. }) => {
+                    warn!(path = %p.display(), %e, "trying an older snapshot")
+                }
+                // Another build's layout that this one cannot read. Falling
+                // back to an older snapshot, or to genesis, would re-decide
+                // blocks this node already agreed on, under this build's
+                // rules: stop instead.
+                Err(e) => anyhow::bail!("{}: {e}", p.display()),
             }
         }
         Ok(None)
@@ -1022,6 +1046,48 @@ mod tests {
         assert_eq!(m2.tip(), (tip, hash));
         assert_eq!(shared2.archive.lock().unwrap().oldest(), Some(3));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_snapshot_of_another_layout_stops_the_node_instead_of_rewinding_it() {
+        let alice = Keypair::from_seed(1);
+        let genesis = Genesis::devnet(CHAIN_ID_DEVNET, &[alice.address()], vec![]).build();
+        let framed = |schema: u32| {
+            let mut bytes = Vec::new();
+            bytes.extend_from_slice(keel_vm::migrate::MAGIC);
+            bytes.extend_from_slice(&schema.to_le_bytes());
+            bytes.extend_from_slice(&borsh::to_vec(&genesis.to_sections()).unwrap());
+            bytes
+        };
+        for (schema, says) in [
+            (keel_vm::migrate::SCHEMA + 1, "newer build"),
+            (
+                keel_vm::migrate::BASELINE - 1,
+                "older than this build reads",
+            ),
+        ] {
+            let dir = std::env::temp_dir().join(format!(
+                "keel-machine-schema-{schema}-{}",
+                std::process::id()
+            ));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            // An older, readable snapshot sits below it: it must not be used.
+            fs::write(dir.join("snapshot-5.bin"), genesis.snapshot()).unwrap();
+            fs::write(dir.join("snapshot-9.bin"), framed(schema)).unwrap();
+            let error = match VmMachine::open(&dir, genesis.clone(), 2, 0) {
+                Ok(_) => panic!("schema {schema} was accepted"),
+                Err(e) => e.to_string(),
+            };
+            assert!(error.contains(says), "{error}");
+            // A damaged file of this build's own schema is different: the
+            // older snapshot is the same state a little earlier.
+            let mut damaged = framed(keel_vm::migrate::SCHEMA);
+            damaged.truncate(40);
+            fs::write(dir.join("snapshot-9.bin"), damaged).unwrap();
+            assert!(VmMachine::open(&dir, genesis.clone(), 2, 0).is_ok());
+            let _ = fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]

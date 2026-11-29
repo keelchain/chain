@@ -75,6 +75,83 @@ pub struct State {
     pub stable_conversion: stable::ConversionState,
 }
 
+/// A snapshot's payload: the Borsh bytes of each field of `State` under
+/// the field's name. Fields are stored apart so that a layout change is a
+/// change to one section: a migration step (`migrate.rs`) rewrites the
+/// section it concerns and never has to know the rest of the state, and a
+/// section a snapshot does not have (a module added since) starts empty.
+pub type Sections = BTreeMap<String, Vec<u8>>;
+
+/// `to_sections` / `from_sections` over every field of `State`. The field
+/// list is destructured without `..`, so a field added to `State` and not
+/// listed here does not compile.
+macro_rules! state_sections {
+    ($($field:ident),* $(,)?) => {
+        impl State {
+            pub fn to_sections(&self) -> Sections {
+                let State { $($field),* } = self;
+                let mut sections = Sections::new();
+                $(
+                    sections.insert(
+                        stringify!($field).to_string(),
+                        borsh::to_vec($field).unwrap_or_default(),
+                    );
+                )*
+                sections
+            }
+
+            /// The state these sections hold, or `None` when one does not
+            /// decode in this binary's layout or one is not a field of
+            /// `State` at all. A missing section is the field's default.
+            pub fn from_sections(mut sections: Sections) -> Option<State> {
+                let state = State {
+                    $(
+                        $field: match sections.remove(stringify!($field)) {
+                            Some(bytes) => BorshDeserialize::try_from_slice(&bytes).ok()?,
+                            None => Default::default(),
+                        },
+                    )*
+                };
+                sections.is_empty().then_some(state)
+            }
+        }
+    };
+}
+
+state_sections!(
+    chain_id,
+    height,
+    timestamp,
+    params,
+    accounts,
+    ledger,
+    tokens,
+    markets,
+    p2p,
+    disputes,
+    vaults,
+    stable,
+    staking,
+    gov,
+    attest,
+    budgets,
+    sessions,
+    lightning,
+    paused,
+    gov_house_operator,
+    last_hash,
+    clients,
+    custody,
+    arbitration,
+    pools,
+    liquidity,
+    recovery,
+    limits,
+    rewards,
+    prices,
+    stable_conversion,
+);
+
 impl State {
     pub fn account(&mut self, address: Address) -> &mut AccountMeta {
         self.accounts.entry(address).or_default()
@@ -99,10 +176,10 @@ impl State {
         sha256(&[b"keel-state-v1", &bytes])
     }
 
-    /// Versioned snapshot: `b"KEEL" | u32 schema | borsh(State)`; see
-    /// `migrate.rs` for the schema rules.
+    /// Versioned snapshot: `b"KEEL" | u32 schema | borsh(sections)`, one
+    /// section per field of `State`; see `migrate.rs` for the schema rules.
     pub fn snapshot(&self) -> Vec<u8> {
-        crate::migrate::frame(&borsh::to_vec(self).unwrap_or_default())
+        crate::migrate::frame(&borsh::to_vec(&self.to_sections()).unwrap_or_default())
     }
 
     /// Loads a snapshot of any known schema (headerless bytes are schema 0)

@@ -7,12 +7,11 @@ Read `plan.md` first. These rules keep parallel work from colliding.
   another workstream's files.
 - Shared files (`keel-vm/src/{state,apply,receipt,params,genesis}.rs`,
   `keel-actions/src/*`, root `Cargo.toml`): use the **Edit** tool with a small,
-  unique anchor; never rewrite them wholesale. Until mainnet there is no
-  wire or snapshot compatibility to keep: a variant, field or action that
-  is no longer wanted is deleted, not stubbed, and the networks restart
-  from genesis (decided 2026-11-16). From mainnet on, `Event` variants,
-  `Action` variants and `Params` fields are appended at the END of their
-  lists and never renamed or removed.
+  unique anchor; never rewrite them wholesale. `Action`, `ProposalKind`,
+  `Event` and `VmError` variants are appended at the END of their lists
+  and never moved, renamed or removed; an action that is no longer wanted
+  stays in the list and is refused. `keel-vm/tests/encoding.rs` holds the
+  frozen order and fails on anything but an append.
 - New external crates: add to your own crate's `[dependencies]` with an
   explicit version. Do not touch `[workspace.dependencies]`.
 
@@ -28,21 +27,67 @@ Read `plan.md` first. These rules keep parallel work from colliding.
 - Atomicity: validate, then post to the ledger, then mutate module state.
   On any error return early; `apply.rs` rolls the ledger back.
 
-## Snapshots and upgrades
-- A snapshot is `b"KEEL" | u32 schema | borsh(State)` (`keel-vm/src/migrate.rs`).
-  Before mainnet there is no migration path: a node loads a snapshot of its
-  own schema only. Changing the layout of `State` or anything inside it
-  means bumping `SCHEMA` (so no node misreads a foreign snapshot) and
-  restarting the networks from genesis with `reset_chain`; the only fixture
-  under `keel-vm/tests/fixtures/` is the current schema's, rewritten by
-  `cargo test -p keel-vm --test migrate` after a bump. Frozen layouts,
-  "off when migrated" defaults and compatibility stubs are not written.
-- The same holds for behaviour: a change to what a block does ships as is,
-  with no activation-height gate, and the networks restart. The
-  `SoftwareUpgrade` proposal kind and `gov::feature_active` exist for
-  mainnet, where a behaviour change must keep the old path below its
-  activation height so replaying the journal from genesis stays
-  byte-identical on every node.
+## Upgrading a network without restarting it
+
+A network that holds real balances cannot be restarted from genesis, so
+every change has to be one a running network can take. There are three
+kinds of change that used to mean a restart, and each has a rule and a
+test that enforces it. `cargo test` fails until the rule is followed.
+
+**1. The layout of the state** (a field added, removed or retyped
+anywhere inside `State`).
+
+- A snapshot is `b"KEEL" | u32 schema | borsh(sections)`, one section per
+  field of `State` (`keel-vm/src/migrate.rs`, `state.rs`).
+- Bump `SCHEMA` and append one step to `STEPS` that rewrites the section
+  it concerns from the old layout to the new one. Keep a copy of the old
+  type beside the step (`mod v21 { ... }`) to decode with.
+- A new field of `State` itself needs only the bump: a snapshot without
+  that section gives the field its default.
+- A step is a pure function of the old sections.
+- Enforced by `tests/migrate.rs` (the snapshot of every schema since
+  `BASELINE` still loads) and `tests/replay.rs` (a recorded snapshot,
+  brought forward, equals the state the replay arrives at).
+- A node that finds a snapshot from a layout it cannot read stops with an
+  error. It never falls back to an older snapshot or to genesis.
+
+**2. What a block does** (any change to the result of applying an action
+or ending a block: a new refusal, a different fee, a new event, a changed
+error code).
+
+- Keep the old behaviour below an activation height and the new one from
+  it: `if gov::feature_active(state, ctx.height, "0.4.0") { new } else {
+  old }`. The version is the release that carries the change; governance
+  activates it with a `SoftwareUpgrade { version, height }` proposal, and
+  every node must run that version from that height (`upgrade_gate` in
+  the node stops one that does not).
+- A new action needs no gate to be added, but it must be refused before
+  its activation height, so that a node on the previous version and a
+  node on this one agree on every block until then.
+- Enforced by `tests/replay.rs`: recorded blocks must reproduce the block
+  hashes they were recorded with. An ungated change fails it.
+- When a gated feature ships, record a stretch of chain that uses it:
+  extend `scenario` in `tests/replay.rs` and run it with
+  `KEEL_WRITE_REPLAY=<next number>`. A recording is never edited.
+
+**3. The encoding of what is written into blocks.**
+
+- Variants are appended, never moved (`tests/encoding.rs`).
+- An action's fields never change. A new field is a new action.
+  `keel-actions/tests/ts_vectors.rs` fails if a checked-in vector's bytes
+  change, and new vectors go at the end.
+
+**What still needs a new network:** anything in the genesis (the
+allocation, the first validator set, the chain id, the starting
+parameters). `BASELINE` in `migrate.rs` moves only when a network is
+restarted; on a network that is never restarted it never moves.
+
+**On the testnet** a restart (`reset_chain`) is still possible and is the
+quick way out while iterating. The rules above are how a change is made
+when a restart is not wanted, and the only way once it is not possible.
+Before mainnet, each of the three has to have been done at least once on
+the running testnet: a layout change with a step, a gated behaviour
+change activated by a vote, and a new action.
 
 ## End to end
 - `infra/dev/*-e2e.sh` are the integration checks; `NO_BUILD=1` reuses the

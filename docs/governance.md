@@ -299,9 +299,8 @@ keel send --secret $KEEL_SECRET gov execute <proposal id>
 
 ## What governance cannot change
 
-Fixed by the protocol (a change is a software upgrade; before mainnet the
-networks simply restart from genesis, from mainnet on it is gated on an
-activation height so old blocks replay unchanged):
+Fixed by the protocol (a change is a software upgrade, gated on an
+activation height so earlier blocks are unchanged: `upgrades.md`):
 
 - How fast governance itself moves, below a floor: `voting_period_blocks`
   cannot be voted below 17,280 blocks or `timelock_blocks` below 2,880. A
