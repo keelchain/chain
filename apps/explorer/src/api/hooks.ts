@@ -53,6 +53,7 @@ export const useOutbounds = (status?: string) => useApiQuery(['outbounds', statu
 export const useLightning = () => useApiQuery(['lightning'], (a) => a.lightning(), { refetchInterval: 10_000 });
 export const useProposals = () => useApiQuery(['proposals'], (a) => a.proposals());
 export const useProposal = (id: number) => useApiQuery(['proposal', id], (a) => a.proposal(id));
+export const useTreasury = () => useApiQuery(['treasury'], (a) => a.treasury(), { refetchInterval: 15_000 });
 export const useParams = () => useApiQuery(['params'], (a) => a.params());
 
 /**

@@ -156,6 +156,16 @@ async fn vault_view(app: &App, chain: &'static str) -> Result<Option<Value>, Api
     })))
 }
 
+/// The system balances (treasury, validator rewards, burn) and the last
+/// buyback: live node state (`/v1/treasury`).
+pub async fn treasury(State(app): State<App>) -> ApiResult {
+    match app.node.get("/v1/treasury").await {
+        Ok(Some(v)) => Ok(Json(v)),
+        Ok(None) => Err(ApiError::not_found("treasury")),
+        Err(e) => Err(ApiError::internal(format!("node /v1/treasury: {e}"))),
+    }
+}
+
 /// Lightning pools, open payouts and pending sweeps: live node state
 /// (`/v1/lightning`), nothing to materialize — the pools are balances.
 pub async fn lightning(State(app): State<App>) -> ApiResult {

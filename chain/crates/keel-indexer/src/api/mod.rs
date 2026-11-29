@@ -72,6 +72,7 @@ pub fn router(state: App) -> Router {
         .route("/v1/vaults", get(network::vaults))
         .route("/v1/vaults/outbounds", get(network::outbounds))
         .route("/v1/lightning", get(network::lightning))
+        .route("/v1/treasury", get(network::treasury))
         .route("/v1/vaults/{chain}/deposits", get(network::deposits))
         .route("/v1/governance/proposals", get(network::proposals))
         .route("/v1/governance/proposals/{id}", get(network::proposal))

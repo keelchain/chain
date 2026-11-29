@@ -4,6 +4,7 @@
  * with the indexer's `{error:{code,message}}` body when present.
  */
 import {
+  type Treasury,
   type ClientListing,
   ApiError,
   type Account,
@@ -190,6 +191,9 @@ export class HttpExplorerApi implements ExplorerApi {
   }
   params() {
     return this.get<Params>('/v1/governance/params');
+  }
+  treasury() {
+    return this.get<Treasury>('/v1/treasury');
   }
   search(q: string) {
     return this.get<SearchResult>(`/v1/search${buildQuery({ q })}`);

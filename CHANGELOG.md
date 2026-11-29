@@ -5,6 +5,15 @@ Dates are UTC.
 
 ## Unreleased
 
+- Explorer: **the New proposal form picks assets and checks amounts**
+  (2026-11-29). An asset is chosen from the registered assets, a module
+  from the modules. A treasury payment is typed in whole units (`2.5`),
+  not smallest units, and is checked as it is typed: a number, above
+  zero, no more decimal places than the asset has, and no more than the
+  treasury holds, which the form shows. Dropdowns across the explorer
+  now open in the site's colours. Fix: the form read the parameters in
+  the wrong shape, so the rules line never showed and the parameter
+  suggestions were wrong. The read API gains `GET /v1/treasury`.
 - Chain: **governance cannot pause itself** (2026-11-29). A
   `PauseModule` proposal that names `gov`, or a name no action belongs
   to, is refused when it is proposed: governance is what lifts a pause,

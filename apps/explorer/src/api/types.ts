@@ -514,6 +514,11 @@ export interface ParamChange {
   tx_id: Hex;
 }
 
+/** `GET /v1/treasury`: the system balances per asset. */
+export interface Treasury {
+  balances: { treasury: { asset: string; balance: AmountStr }[] };
+}
+
 export interface Params {
   params: Record<string, AmountStr>;
   history: ParamChange[];
@@ -577,6 +582,7 @@ export interface ExplorerApi {
   proposals(): Promise<Proposal[]>;
   proposal(id: number): Promise<ProposalDetail>;
   params(): Promise<Params>;
+  treasury(): Promise<Treasury>;
   search(q: string): Promise<SearchResult>;
   /** Live feed: resolves to an unsubscribe function. Falls back to polling. */
   subscribe(onMessage: (msg: WsMessage) => void): () => void;

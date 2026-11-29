@@ -2,9 +2,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import type { Receipt } from '@keelchain/sdk';
-import { useParams as useChainParams } from '../api/hooks';
+import { useAssets, useParams as useChainParams, useTreasury } from '../api/hooks';
 import type { Proposal } from '../api/types';
-import { PROPOSAL_FORMS, buildKind, formFor, type Values } from '../lib/proposals';
+import { MODULES, PROPOSAL_FORMS, buildKind, formFor, fromSmallest, spendProblem, toSmallest, type ChainContext, type Values } from '../lib/proposals';
 import { useHref } from '../network/NetworkContext';
 import { useWallet } from '../wallet/WalletContext';
 import { Badge, Card } from './ui';
@@ -60,23 +60,9 @@ function ConnectPrompt({ what }: { what: string }) {
   );
 }
 
-/** Flatten `/v1/params` one level into the dotted keys `ParamChange` takes. */
-function paramKeys(params: unknown): string[] {
-  if (!params || typeof params !== 'object') return [];
-  const out: string[] = [];
-  for (const [k, v] of Object.entries(params as Record<string, unknown>)) {
-    if (v && typeof v === 'object' && !Array.isArray(v)) {
-      for (const inner of Object.keys(v as Record<string, unknown>)) out.push(`${k}.${inner}`);
-    } else {
-      out.push(k);
-    }
-  }
-  return out.sort();
-}
-
 /** What a proposal must clear, from the live parameters. */
-function RulesLine({ params }: { params: unknown }) {
-  const p = (params ?? {}) as Record<string, unknown>;
+function RulesLine({ params }: { params: Record<string, unknown> | undefined }) {
+  const p = params ?? {};
   const n = (k: string) => (p[k] === undefined ? null : Number(p[k]));
   const deposit = n('proposal_deposit');
   const period = n('voting_period_blocks');
@@ -102,7 +88,16 @@ export function ProposeCard() {
   const [description, setDescription] = useState('');
   const [invalid, setInvalid] = useState<string | null>(null);
   const form = formFor(kind);
-  const keys = paramKeys(params.data);
+  // The read API answers the parameters as dotted keys, which is what `ParamChange` takes.
+  const live = params.data?.params as Record<string, unknown> | undefined;
+  const keys = Object.keys(live ?? {}).sort();
+  const assets = useAssets();
+  const treasury = useTreasury();
+  const ctx: ChainContext = {
+    decimals: Object.fromEntries((assets.data ?? []).map((a) => [a.asset, a.decimals])),
+    treasury: Object.fromEntries((treasury.data?.balances.treasury ?? []).map((b) => [b.asset, BigInt(b.balance)])),
+  };
+  const assetNames = Object.keys(ctx.decimals).sort();
   const paramsHref = useHref()('/governance/params');
   const set = (name: string, value: string) => {
     setValues((v) => ({ ...v, [name]: value }));
@@ -110,7 +105,7 @@ export function ProposeCard() {
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const built = buildKind(kind, values);
+    const built = buildKind(kind, values, ctx);
     if (!built.ok) {
       setInvalid(built.error);
       return;
@@ -127,7 +122,7 @@ export function ProposeCard() {
       <p className="text-2 small">
         There is no administrative key: parameters, the treasury, the sets of attesters, arbitrators and observers, listings and upgrades all move by vote. A proposal locks the proposal deposit in KEEL (returned unless vetoed), is voted on by bonded KEEL for the voting period, and anyone can execute it after the timelock. The <Link to={paramsHref}>parameters page</Link> shows current values and keelchain.com/docs/governance explains each key.
       </p>
-      <RulesLine params={params.data} />
+      <RulesLine params={live} />
       {!w.account ? (
         <ConnectPrompt what="propose" />
       ) : (
@@ -151,31 +146,59 @@ export function ProposeCard() {
             </select>
             <span className="small text-2">{form.summary}</span>
           </label>
-          {form.fields.map((f) => (
-            <label className="field" key={`${kind}.${f.name}`}>
-              <span className="field-label">{f.label}</span>
-              {f.type === 'bool' ? (
-                <select className="input" value={values[f.name] ?? 'false'} onChange={(e) => set(f.name, e.target.value)}>
-                  <option value="true">Yes</option>
-                  <option value="false">No</option>
-                </select>
-              ) : f.type === 'addresses' || f.type === 'json' ? (
-                <textarea className="input mono" rows={f.type === 'json' ? 6 : 4} value={values[f.name] ?? ''} onChange={(e) => set(f.name, e.target.value)} placeholder={f.placeholder} spellCheck={false} required />
-              ) : (
-                <input
-                  className={`input${f.type === 'text' ? '' : ' mono'}`}
-                  value={values[f.name] ?? ''}
-                  onChange={(e) => set(f.name, e.target.value)}
-                  placeholder={f.placeholder}
-                  inputMode={f.type === 'amount' || f.type === 'int' ? 'numeric' : undefined}
-                  list={kind === 'ParamChange' && f.name === 'key' ? 'param-keys' : undefined}
-                  spellCheck={false}
-                  required
-                />
-              )}
-              {f.hint && <span className="small text-2">{f.hint}</span>}
-            </label>
-          ))}
+          {form.fields.map((f) => {
+            const value = values[f.name] ?? '';
+            // An amount in whole units is checked as it is typed, against the asset chosen beside it.
+            const asset = values['asset'] ?? '';
+            const problem = f.type === 'units' && value !== '' ? spendProblem(asset, value, ctx) : null;
+            const held = ctx.treasury[asset];
+            const decimals = ctx.decimals[asset];
+            return (
+              <label className="field" key={`${kind}.${f.name}`}>
+                <span className="field-label">{f.label}</span>
+                {f.type === 'bool' ? (
+                  <select className="input" value={values[f.name] ?? 'false'} onChange={(e) => set(f.name, e.target.value)}>
+                    <option value="true">Yes</option>
+                    <option value="false">No</option>
+                  </select>
+                ) : f.type === 'asset' || f.type === 'module' ? (
+                  <select className="input" value={value} onChange={(e) => set(f.name, e.target.value)} required>
+                    <option value="">{f.type === 'asset' ? 'Choose an asset' : 'Choose a module'}</option>
+                    {(f.type === 'asset' ? assetNames : [...MODULES]).map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                ) : f.type === 'addresses' || f.type === 'json' ? (
+                  <textarea className="input mono" rows={f.type === 'json' ? 6 : 4} value={value} onChange={(e) => set(f.name, e.target.value)} placeholder={f.placeholder} spellCheck={false} required />
+                ) : (
+                  <input
+                    className={`input${f.type === 'text' ? '' : ' mono'}`}
+                    value={value}
+                    onChange={(e) => set(f.name, e.target.value)}
+                    placeholder={f.placeholder}
+                    inputMode={f.type === 'units' ? 'decimal' : f.type === 'amount' || f.type === 'int' ? 'numeric' : undefined}
+                    list={kind === 'ParamChange' && f.name === 'key' ? 'param-keys' : undefined}
+                    spellCheck={false}
+                    aria-invalid={problem !== null}
+                    required
+                  />
+                )}
+                {f.type === 'units' &&
+                  (problem ? (
+                    <span className="small down">{problem.charAt(0).toUpperCase() + problem.slice(1)}.</span>
+                  ) : (
+                    <span className="small text-2">
+                      {asset && decimals !== undefined
+                        ? `In ${asset}. The treasury holds ${fromSmallest(held ?? 0n, decimals)} ${asset}.${value ? ` You are proposing ${toSmallest(value, decimals)?.toLocaleString('en-US')} smallest units.` : ''}`
+                        : 'Choose the asset first; the amount is typed in whole units, such as 2.5.'}
+                    </span>
+                  ))}
+                {f.hint && <span className="small text-2">{f.hint}</span>}
+              </label>
+            );
+          })}
           <datalist id="param-keys">
             {keys.map((k) => (
               <option key={k} value={k} />

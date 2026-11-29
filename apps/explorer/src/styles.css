@@ -1010,3 +1010,35 @@ pre.json {
   color: var(--text-2);
   border: 1px solid var(--border);
 }
+
+/* A dropdown opens as a native list, which takes the control's own colours:
+   a translucent background would show the system's light list behind it.
+   Give selects a solid surface from the palette, their options the same,
+   and an arrow in the text colour. */
+select.input,
+.select {
+  appearance: none;
+  background-color: var(--sea-2);
+  background-image: linear-gradient(45deg, transparent 50%, var(--text-2) 50%), linear-gradient(135deg, var(--text-2) 50%, transparent 50%);
+  background-position:
+    calc(100% - 16px) 50%,
+    calc(100% - 11px) 50%;
+  background-size:
+    5px 5px,
+    5px 5px;
+  background-repeat: no-repeat;
+  padding-right: 30px;
+  color: var(--text);
+  cursor: pointer;
+}
+select.input option,
+.select option {
+  background-color: var(--sea-2);
+  color: var(--text);
+}
+select.input:invalid {
+  color: var(--muted);
+}
+.input[aria-invalid='true'] {
+  border-color: var(--bad);
+}

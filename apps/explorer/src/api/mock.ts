@@ -11,6 +11,7 @@
  * output of `keel_actions::Action` / `keel_vm::Event`.
  */
 import {
+  type Treasury,
   type ClientListing,
   ApiError,
   type Account,
@@ -1649,6 +1650,10 @@ export class MockExplorerApi implements ExplorerApi {
 
   proposal(id: number): Promise<ProposalDetail> {
     return this.delay(() => this.proposalsList.find((p) => p.id === id) ?? this.notFound('proposal'));
+  }
+
+  treasury(): Promise<Treasury> {
+    return this.delay(() => ({ balances: { treasury: [{ asset: 'KEEL', balance: '9995000' }, { asset: 'USDT', balance: '149000000' }] } }));
   }
 
   params(): Promise<Params> {

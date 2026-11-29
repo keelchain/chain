@@ -1,23 +1,41 @@
 import { describe, expect, it } from 'vitest';
-import { PROPOSAL_FORMS, buildKind, formFor } from './proposals';
+import { PROPOSAL_FORMS, buildKind, formFor, fromSmallest, spendProblem, toSmallest, type ChainContext } from './proposals';
+
+const CTX: ChainContext = { decimals: { USDT: 6, KEEL: 6, 'BTC.BTC': 8 }, treasury: { USDT: 149_000_000n, KEEL: 9_995_000n } };
 
 const A = 'ab'.repeat(32);
 const B = 'cd'.repeat(32);
 
 describe('proposal forms', () => {
-  it('builds a treasury spend with a bigint amount', () => {
-    expect(buildKind('TreasurySpend', { to: A.toUpperCase(), asset: ' USDT ', amount: '1000000' })).toEqual({
+  it('builds a treasury spend from an amount in whole units', () => {
+    expect(buildKind('TreasurySpend', { to: A.toUpperCase(), asset: 'USDT', amount: ' 2.5 ' }, CTX)).toEqual({
       ok: true,
-      kind: { TreasurySpend: { to: A, asset: 'USDT', amount: 1_000_000n } },
+      kind: { TreasurySpend: { to: A, asset: 'USDT', amount: 2_500_000n } },
     });
     expect(formFor('TreasurySpend').title({ amount: '5', asset: 'KEEL' })).toBe('Pay 5 KEEL from the treasury');
   });
 
-  it('refuses a bad recipient, a zero or fractional amount and a missing asset', () => {
-    expect(buildKind('TreasurySpend', { to: 'abc', asset: 'USDT', amount: '1' })).toMatchObject({ ok: false, error: expect.stringContaining('Recipient') });
-    expect(buildKind('TreasurySpend', { to: A, asset: 'USDT', amount: '0' })).toMatchObject({ ok: false });
-    expect(buildKind('TreasurySpend', { to: A, asset: 'USDT', amount: '1.5' })).toMatchObject({ ok: false });
-    expect(buildKind('TreasurySpend', { to: A, asset: '', amount: '1' })).toMatchObject({ ok: false, error: expect.stringContaining('Asset') });
+  it('refuses a bad recipient, a missing asset and every bad amount', () => {
+    expect(buildKind('TreasurySpend', { to: 'abc', asset: 'USDT', amount: '1' }, CTX)).toMatchObject({ ok: false, error: expect.stringContaining('Recipient') });
+    expect(buildKind('TreasurySpend', { to: A, asset: '', amount: '1' }, CTX)).toMatchObject({ ok: false, error: expect.stringContaining('Asset') });
+    expect(buildKind('TreasurySpend', { to: A, asset: 'DOGE', amount: '1' }, CTX)).toMatchObject({ ok: false, error: expect.stringContaining('not a registered asset') });
+    for (const amount of ['0', '0.0', '', '-1', '1e3', '1,5', '1.2345678', '149.000001', '150']) {
+      expect(buildKind('TreasurySpend', { to: A, asset: 'USDT', amount }, CTX), amount).toMatchObject({ ok: false, error: expect.stringContaining('Amount') });
+    }
+    expect(buildKind('TreasurySpend', { to: A, asset: 'USDT', amount: '149' }, CTX)).toMatchObject({ ok: true });
+    // An asset the treasury holds none of.
+    expect(spendProblem('BTC.BTC', '0.1', CTX)).toBe('the treasury holds 0 BTC.BTC');
+  });
+
+  it('converts whole units exactly', () => {
+    expect(toSmallest('0.00000001', 8)).toBe(1n);
+    expect(toSmallest('123456789012345678.123456', 6)).toBe(123456789012345678123456n);
+    expect(toSmallest('1.', 6)).toBeNull();
+    expect(toSmallest('.5', 6)).toBeNull();
+    expect(fromSmallest(149_000_000n, 6)).toBe('149');
+    expect(fromSmallest(9_995_000n, 6)).toBe('9.995');
+    expect(fromSmallest(1n, 8)).toBe('0.00000001');
+    expect(fromSmallest(0n, 6)).toBe('0');
   });
 
   it('builds a parameter change as the old form did', () => {

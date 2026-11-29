@@ -8,7 +8,52 @@
  * JSON, so nothing the chain accepts is out of reach from the page.
  */
 
-export type FieldType = 'address' | 'addresses' | 'amount' | 'int' | 'text' | 'hex' | 'bool' | 'json';
+/** `asset` and `module` are picked from a list; `units` is an amount typed in whole units of the asset chosen beside it. */
+export type FieldType = 'address' | 'addresses' | 'amount' | 'units' | 'int' | 'text' | 'asset' | 'module' | 'hex' | 'bool' | 'json';
+
+/** What the page knows about the chain when it checks a form: decimals per registered asset, and what the treasury holds. */
+export interface ChainContext {
+  decimals: Record<string, number>;
+  treasury: Record<string, bigint>;
+}
+
+/**
+ * An amount typed in whole units ("2.5") as smallest units, exactly: no
+ * floating point, and no more decimal places than the asset has.
+ */
+export function toSmallest(text: string, decimals: number): bigint | null {
+  const m = /^(\d+)(?:\.(\d+))?$/.exec(text.trim());
+  if (!m) return null;
+  const frac = m[2] ?? '';
+  if (frac.length > decimals) return null;
+  return BigInt(m[1]!) * 10n ** BigInt(decimals) + BigInt(frac.padEnd(decimals, '0') || '0');
+}
+
+/** Smallest units as whole units, without trailing zeros. */
+export function fromSmallest(value: bigint, decimals: number): string {
+  const s = value.toString().padStart(decimals + 1, '0');
+  const whole = s.slice(0, s.length - decimals);
+  const frac = decimals > 0 ? s.slice(-decimals).replace(/0+$/, '') : '';
+  return frac ? `${whole}.${frac}` : whole;
+}
+
+/**
+ * What is wrong with a treasury payment of `text` in `asset`, or null. The
+ * same check runs as the amount is typed and again before the wallet opens.
+ */
+export function spendProblem(asset: string, text: string, ctx: ChainContext): string | null {
+  if (!asset) return 'choose the asset first';
+  const decimals = ctx.decimals[asset];
+  if (decimals === undefined) return `${asset} is not a registered asset`;
+  if (text.trim() === '') return 'required';
+  if (!/^\d+(\.\d+)?$/.test(text.trim())) return 'a number such as 25 or 2.5';
+  const value = toSmallest(text, decimals);
+  if (value === null) return `${asset} has ${decimals} decimal places at most`;
+  if (value === 0n) return 'must be above zero';
+  const held = ctx.treasury[asset] ?? 0n;
+  if (value > held) return `the treasury holds ${fromSmallest(held, decimals)} ${asset}`;
+  return null;
+}
 
 export interface ProposalField {
   name: string;
@@ -70,8 +115,8 @@ export const PROPOSAL_FORMS: ProposalForm[] = [
     summary: 'Pays an amount of one asset from the treasury to an account.',
     fields: [
       { name: 'to', label: 'Recipient', type: 'address' },
-      { name: 'asset', label: 'Asset', type: 'text', placeholder: 'USDT' },
-      { name: 'amount', label: 'Amount', type: 'amount', hint: 'In smallest units: 1 USDT or 1 KEEL is 1000000.' },
+      { name: 'asset', label: 'Asset', type: 'asset' },
+      { name: 'amount', label: 'Amount', type: 'units', placeholder: '2.5' },
     ],
     title: (v) => `Pay ${v.amount} ${v.asset} from the treasury`,
   },
@@ -121,7 +166,7 @@ export const PROPOSAL_FORMS: ProposalForm[] = [
     label: 'Set a token contract',
     summary: "Sets the external contract the observers credit as this asset.",
     fields: [
-      { name: 'asset', label: 'Asset', type: 'text', placeholder: 'ETH.USDT' },
+      { name: 'asset', label: 'Asset', type: 'asset' },
       { name: 'contract', label: 'Contract', type: 'hex', hint: 'The 20 bytes of the contract address as 40 hex characters. For a Tron contract, the hex form without its leading 41.' },
     ],
     title: (v) => `Set the contract of ${v.asset}`,
@@ -131,7 +176,7 @@ export const PROPOSAL_FORMS: ProposalForm[] = [
     label: 'Set a stablecoin in the basket',
     summary: 'Adds, caps or disables one network stablecoin as backing of the unified USDT.',
     fields: [
-      { name: 'asset', label: 'Asset', type: 'text', placeholder: 'TRON.USDT' },
+      { name: 'asset', label: 'Asset', type: 'asset' },
       { name: 'cap', label: 'Cap', type: 'amount', hint: 'The most of it the reserve may hold, in smallest units.' },
       { name: 'enabled', label: 'Enabled', type: 'bool' },
     ],
@@ -149,7 +194,7 @@ export const PROPOSAL_FORMS: ProposalForm[] = [
     label: 'Pause a module',
     summary: 'Refuses every action of one module until a block height.',
     fields: [
-      { name: 'module', label: 'Module', type: 'text', hint: `One of: ${MODULES.join(', ')}.` },
+      { name: 'module', label: 'Module', type: 'module' },
       { name: 'until_height', label: 'Until block', type: 'amount' },
     ],
     title: (v) => `Pause ${v.module} until block ${v.until_height}`,
@@ -214,6 +259,13 @@ function parseField(field: ProposalField, raw: string | undefined): Parsed {
       return /^\d+$/.test(s) ? { ok: true, value: BigInt(s) } : bad('a whole number in smallest units');
     case 'int':
       return /^\d+$/.test(s) && Number(s) <= 0xffffffff ? { ok: true, value: Number(s) } : bad('a whole number');
+    case 'asset':
+      return s.length > 0 ? { ok: true, value: s } : bad('choose one');
+    case 'module':
+      return (MODULES as readonly string[]).includes(s) ? { ok: true, value: s } : bad('choose one');
+    case 'units':
+      // Converted in buildKind, which knows the asset beside it.
+      return { ok: true, value: s };
     case 'text':
       return s.length > 0 ? { ok: true, value: s } : bad('required');
     case 'hex': {
@@ -236,7 +288,9 @@ function parseField(field: ProposalField, raw: string | undefined): Parsed {
 }
 
 /** The `ProposalKind` for what was typed, or the first thing wrong with it. */
-export function buildKind(kind: string, values: Values): Built {
+const NO_CONTEXT: ChainContext = { decimals: {}, treasury: {} };
+
+export function buildKind(kind: string, values: Values, ctx: ChainContext = NO_CONTEXT): Built {
   const form = formFor(kind);
   const out: Record<string, unknown> = {};
   for (const field of form.fields) {
@@ -248,11 +302,18 @@ export function buildKind(kind: string, values: Values): Built {
   // A unit variant: the chain takes the bare name, not an object.
   if (kind === 'Text') return { ok: true, kind: 'Text' };
   if (kind === 'SetTokenContract' && (out.contract as string).length !== 40) return { ok: false, error: 'Contract: 20 bytes, which is 40 hex characters' };
-  if (kind === 'TreasurySpend' && out.amount === 0n) return { ok: false, error: 'Amount: must be above zero' };
-  if (kind === 'RegisterAsset' && (out.decimals as number) > 30) return { ok: false, error: 'Decimals: at most 30' };
-  if (kind === 'PauseModule' && !(MODULES as readonly string[]).includes(out.module as string)) {
-    return { ok: false, error: `Module: one of ${MODULES.join(', ')}` };
+  if (kind === 'TreasurySpend') {
+    const asset = out.asset as string;
+    const problem = spendProblem(asset, out.amount as string, ctx);
+    if (problem) return { ok: false, error: `Amount: ${problem}` };
+    out.amount = toSmallest(out.amount as string, ctx.decimals[asset]!);
   }
+  for (const field of form.fields) {
+    if (field.type === 'asset' && Object.keys(ctx.decimals).length > 0 && ctx.decimals[out[field.name] as string] === undefined) {
+      return { ok: false, error: `${field.label}: ${String(out[field.name])} is not a registered asset` };
+    }
+  }
+  if (kind === 'RegisterAsset' && (out.decimals as number) > 30) return { ok: false, error: 'Decimals: at most 30' };
   if (kind === 'SetObservers') {
     const n = (out.members as string[]).length;
     const t = out.threshold as number;
