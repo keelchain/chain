@@ -164,6 +164,13 @@ fn commit_param(state: &mut State, key: &str, value: u128) -> Result<Vec<Event>,
     if !next.block_timing_ok() {
         return Err(VmError::Invalid("block intervals must satisfy 0 <= min_block_interval_ms <= idle_block_interval_ms <= 60000".into()));
     }
+    if !next.governance_timing_ok(&state.params) {
+        return Err(VmError::Invalid(format!(
+            "voting_period_blocks cannot go below {} and timelock_blocks below {}",
+            crate::Params::MIN_VOTING_PERIOD_BLOCKS,
+            crate::Params::MIN_TIMELOCK_BLOCKS
+        )));
+    }
     state.params = next;
     Ok(vec![Event::ParamChanged {
         key: key.to_string(),
@@ -206,11 +213,21 @@ pub fn apply(
 
 fn validate_kind(state: &State, kind: &ProposalKind) -> Result<(), VmError> {
     match kind {
-        ProposalKind::ParamChange { key, .. } => {
+        ProposalKind::ParamChange { key, value } => {
             let module_key = module_param_get(state, key).is_some();
             if state.params.get(key).is_none() && !module_key && !is_devnet_operator_key(state, key)
             {
                 return Err(VmError::Invalid(format!("unknown param {key}")));
+            }
+            // Refused here, not after a vote: a proposal that would speed
+            // governance up past its floors never opens.
+            let mut next = state.params.clone();
+            if next.set(key, *value) && !next.governance_timing_ok(&state.params) {
+                return Err(VmError::Invalid(format!(
+                    "voting_period_blocks cannot go below {} and timelock_blocks below {}",
+                    crate::Params::MIN_VOTING_PERIOD_BLOCKS,
+                    crate::Params::MIN_TIMELOCK_BLOCKS
+                )));
             }
         }
         ProposalKind::ListPair(cfg) => {

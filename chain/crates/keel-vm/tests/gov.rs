@@ -742,3 +742,54 @@ fn light_client_checkpoints_and_token_contracts_are_governed() {
     );
     audit_clean(&c.state);
 }
+
+#[test]
+fn a_vote_cannot_speed_governance_up_past_its_floors() {
+    use keel_vm::Params;
+    let (mut c, mut actors) = gov_setup();
+    // A network at the defaults: the proposal is refused before it opens.
+    c.state.params.voting_period_blocks = Params::default().voting_period_blocks;
+    c.state.params.timelock_blocks = Params::default().timelock_blocks;
+    let change = |key: &str, value: u128| {
+        proposal(ProposalKind::ParamChange {
+            key: key.into(),
+            value,
+        })
+    };
+    let alice = &mut actors[ALICE];
+    for (key, value) in [
+        (
+            "voting_period_blocks",
+            Params::MIN_VOTING_PERIOD_BLOCKS as u128 - 1,
+        ),
+        ("voting_period_blocks", 1),
+        ("timelock_blocks", Params::MIN_TIMELOCK_BLOCKS as u128 - 1),
+        ("timelock_blocks", 0),
+    ] {
+        let (r, _) = c.block(&[alice.act(change(key, value))]);
+        assert!(
+            matches!(err(&r[0]), VmError::Invalid(m) if m.contains("cannot go below")),
+            "{key} {value}"
+        );
+    }
+    // At the floor, or longer, is an ordinary proposal.
+    let (r, _) = c.block(&[alice.act(change(
+        "voting_period_blocks",
+        Params::MIN_VOTING_PERIOD_BLOCKS as u128,
+    ))]);
+    ok(&r[0]);
+    let (r, _) = c.block(&[alice.act(change("timelock_blocks", 40_000))]);
+    ok(&r[0]);
+
+    // A test network that started below the floors may raise, never lower.
+    c.state.params.voting_period_blocks = 60;
+    c.state.params.timelock_blocks = 10;
+    let (r, _) = c.block(&[alice.act(change("voting_period_blocks", 600))]);
+    ok(&r[0]);
+    let (r, _) = c.block(&[alice.act(change("voting_period_blocks", 59))]);
+    assert!(matches!(err(&r[0]), VmError::Invalid(_)));
+    // And the same rule holds where a change is applied.
+    assert!(keel_vm::modules::gov::change_param(&mut c.state, "timelock_blocks", 9).is_err());
+    assert!(keel_vm::modules::gov::change_param(&mut c.state, "timelock_blocks", 11).is_ok());
+    assert_eq!(c.state.params.timelock_blocks, 11);
+}

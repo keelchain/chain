@@ -189,6 +189,19 @@ pub fn build(args: &Args, chain_id: u32) -> anyhow::Result<Genesis> {
     if let Some(alloc) = &g.allocation {
         anyhow::ensure!(alloc.bps_ok(), "allocation shares must sum to 10000 bps");
     }
+    if g.params.voting_period_blocks < Params::MIN_VOTING_PERIOD_BLOCKS
+        || g.params.timelock_blocks < Params::MIN_TIMELOCK_BLOCKS
+    {
+        // Allowed, for a test network that votes in minutes; said out loud
+        // so it is never how a real network starts by accident.
+        eprintln!(
+            "warning: voting_period_blocks {} / timelock_blocks {} are below the floors a vote may set ({} / {}); fine for a test network, not for mainnet",
+            g.params.voting_period_blocks,
+            g.params.timelock_blocks,
+            Params::MIN_VOTING_PERIOD_BLOCKS,
+            Params::MIN_TIMELOCK_BLOCKS
+        );
+    }
     if let Some(h) = args.house_operator.as_deref() {
         // The house operator is not part of `Genesis`; it is set by the
         // param admin after launch. Reject the flag until it is.

@@ -5,6 +5,14 @@ Dates are UTC.
 
 ## Unreleased
 
+- Chain: **floors under the voting period and the timelock**
+  (2026-11-29). A `ParamChange` may not set `voting_period_blocks` below
+  17,280 (a day at five-second blocks) or `timelock_blocks` below 2,880
+  (four hours); it is refused when proposed, and again where a change is
+  applied. The floors are constants, not parameters. A network whose
+  genesis starts below one (the testnet votes in 60 blocks) may raise the
+  value but not lower it. `keel genesis-build` warns when a genesis
+  starts below a floor.
 - Docs: **KEEL allocation** (2026-11-29). A new page, `allocation.md`:
   each bucket in KEEL, when it exists and who can move it, the block
   reward year by year, who earns the community reward, vesting, what a

@@ -220,8 +220,8 @@ network.
 | Key | Default | What it does |
 |---|---|---|
 | `proposal_deposit` | 1,000,000 KEEL | Locked by `Propose`; burnt if the proposal is vetoed, refunded otherwise. |
-| `voting_period_blocks` | 20,000 | Voting window. |
-| `timelock_blocks` | 5,000 | Delay between a pass and `ExecuteProposal`. |
+| `voting_period_blocks` | 20,000 | Voting window, about 28 hours at five-second blocks. A vote cannot set it below 17,280 (a day). |
+| `timelock_blocks` | 5,000 | Delay between a pass and `ExecuteProposal`, about 7 hours. A vote cannot set it below 2,880 (four hours). |
 | `quorum_bps` | 3,340 | Least turnout, as a share of all bonded KEEL. |
 | `threshold_bps` | 5,000 | Least yes, as a share of yes plus no. |
 | `veto_bps` | 3,340 | Veto share of the votes cast that kills a proposal. |
@@ -304,6 +304,13 @@ Fixed by the protocol (a change is a software upgrade; before mainnet the
 networks simply restart from genesis, from mainnet on it is gated on an
 activation height so old blocks replay unchanged):
 
+- How fast governance itself moves, below a floor: `voting_period_blocks`
+  cannot be voted below 17,280 blocks or `timelock_blocks` below 2,880. A
+  proposal that tries is refused when it is proposed. The floors are
+  constants in the code, so whoever holds the most bonded KEEL cannot
+  shorten the vote to minutes and then pass anything before others can
+  answer. A test network whose genesis starts below a floor may raise the
+  value but never lower it.
 - The ledger rules: no action freezes, seizes or edits a balance; a vault
   pays nothing without an observer quorum; the reserve invariant halts an
   asset whose reserves fall below user liabilities.

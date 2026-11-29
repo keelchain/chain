@@ -163,6 +163,30 @@ impl Params {
             && self.idle_block_interval_ms >= self.min_block_interval_ms
     }
 
+    /// Least `voting_period_blocks` a vote may set: a day at the
+    /// five-second pace. Not a parameter, so no vote can lower it.
+    pub const MIN_VOTING_PERIOD_BLOCKS: u64 = 17_280;
+    /// Least `timelock_blocks` a vote may set: four hours at that pace.
+    pub const MIN_TIMELOCK_BLOCKS: u64 = 2_880;
+
+    /// Whether moving from `before` to `self` keeps governance slow enough
+    /// to answer: the voting period and the timelock stay at or above their
+    /// floors. A network whose genesis put one below its floor (a testnet
+    /// that votes in minutes) may raise it but never lower it, so the rule
+    /// only ever tightens.
+    pub fn governance_timing_ok(&self, before: &Params) -> bool {
+        let ok = |now: u64, was: u64, floor: u64| now >= floor || now >= was;
+        ok(
+            self.voting_period_blocks,
+            before.voting_period_blocks,
+            Self::MIN_VOTING_PERIOD_BLOCKS,
+        ) && ok(
+            self.timelock_blocks,
+            before.timelock_blocks,
+            Self::MIN_TIMELOCK_BLOCKS,
+        )
+    }
+
     pub fn fee_split_ok(&self) -> bool {
         self.fee_split_treasury_bps + self.fee_split_validators_bps + self.fee_split_burn_bps
             == 10_000
@@ -185,5 +209,30 @@ mod tests {
         assert!(p.set("budget.base", 5));
         assert_eq!(p.budget.base, 5);
         assert!(Params::KEYS.contains(&"budget.price_per_action"));
+    }
+
+    #[test]
+    fn governance_timing_has_floors_that_only_tighten() {
+        let base = Params::default();
+        assert!(base.voting_period_blocks >= Params::MIN_VOTING_PERIOD_BLOCKS);
+        assert!(base.timelock_blocks >= Params::MIN_TIMELOCK_BLOCKS);
+        let with = |voting: u64, timelock: u64| Params {
+            voting_period_blocks: voting,
+            timelock_blocks: timelock,
+            ..Params::default()
+        };
+        // From above the floors: anything at or above them, nothing below.
+        assert!(with(17_280, 2_880).governance_timing_ok(&base));
+        assert!(with(200_000, 30_000).governance_timing_ok(&base));
+        assert!(!with(17_279, 5_000).governance_timing_ok(&base));
+        assert!(!with(20_000, 2_879).governance_timing_ok(&base));
+        assert!(!with(1, 0).governance_timing_ok(&base));
+        // A network that started below (a testnet): up is allowed, down is not.
+        let testnet = with(60, 10);
+        assert!(with(60, 10).governance_timing_ok(&testnet));
+        assert!(with(600, 10).governance_timing_ok(&testnet));
+        assert!(with(60, 100).governance_timing_ok(&testnet));
+        assert!(!with(59, 10).governance_timing_ok(&testnet));
+        assert!(!with(60, 9).governance_timing_ok(&testnet));
     }
 }
