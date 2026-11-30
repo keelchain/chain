@@ -53,6 +53,7 @@ Variables:
 | `DEPLOY_KNOWN_HOSTS` | optional `ssh-keyscan` output for every host; without it host keys are scanned at deploy time |
 | `KEEL_CHAIN_ID` | `3` |
 | `KEEL_EXTERNAL_NETWORK` | `signet` |
+| `KEEL_PUBLIC_HOST` | optional; the network's own public name, e.g. `mainnet.keelchain.com`. Host 0 then serves only that network under it (the explorer, `/rpc/`, `/api/`, `/archive/`) and not the site, the faucet or Harbor, and the deploy's checks call that name. Unset: the testnet box's names |
 | `KEEL_SIGNER_MODE` | `tss` (threshold signer across the hosts) or `local` (one host, development signer) |
 | `KEEL_OBSERVER_THRESHOLD` | optional; default two thirds of the hosts, rounded up |
 | `KEEL_VALIDATOR_BOND` | optional; KEEL bonded per validator at genesis (smallest units, default 100,000 KEEL) |

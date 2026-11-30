@@ -287,6 +287,7 @@ jobs:
           TRONGRID_API_KEY: ${{ secrets.TRONGRID_API_KEY }}
           KEEL_CHAIN_ID: ${{ vars.KEEL_CHAIN_ID }}
           KEEL_EXTERNAL_NETWORK: ${{ vars.KEEL_EXTERNAL_NETWORK }}
+          KEEL_PUBLIC_HOST: ${{ vars.KEEL_PUBLIC_HOST }}
           KEEL_NODE_EXTRA_ARGS: ${{ vars.KEEL_NODE_EXTRA_ARGS }}
           BITCOIN_RPC_URL: ${{ vars.BITCOIN_RPC_URL }}
           BITCOIN_RPC_USER: ${{ vars.BITCOIN_RPC_USER }}
@@ -312,7 +313,7 @@ jobs:
           for k in HOST_INDEX HOSTS_JSON KEEL_VALIDATOR_SEED KEEL_CONSENSUS_KEY KEEL_OBSERVER_SECRET WG_PRIVATE_KEY WG_PUBKEYS KEEL_TSS_PASSPHRASE KEEL_TSS_SECRET KEEL_API_KEYS \
                    KEEL_FAUCET_SECRET KEEL_FAUCET_KEEL KEEL_FAUCET_USDT RCLONE_CONF AGE_RECIPIENT KEEL_CLIENTS KEEL_MONITORING KEEL_LIGHTNING KEEL_INDEXER_RETAIN_DAYS ALERT_SMTP_HOST ALERT_SMTP_FROM ALERT_SMTP_USER ALERT_SMTP_PASSWORD ALERT_TO GRAFANA_PASSWORD \
                    KEEL_SIGNER_MODE KEEL_SIGNER_SEED KEEL_OBSERVER_THRESHOLD INDEXER_DATABASE_URL BITCOIN_RPC_PASSWORD TRONGRID_API_KEY \
-                   KEEL_CHAIN_ID KEEL_EXTERNAL_NETWORK KEEL_NODE_EXTRA_ARGS BITCOIN_RPC_URL BITCOIN_RPC_USER \
+                   KEEL_CHAIN_ID KEEL_EXTERNAL_NETWORK KEEL_PUBLIC_HOST KEEL_NODE_EXTRA_ARGS BITCOIN_RPC_URL BITCOIN_RPC_USER \
                    BITCOIN_WALLET INDEXER_PG_CONTAINER TRON_API_URL TRON_USDT_CONTRACT BSC_RPC_URL BSC_USDT_CONTRACT SOLANA_RPC_URL SOLANA_USDC_MINT RESET_CHAIN; do
             printf '%s=%q\n' "$k" "${!k}"
           done > release/deploy.env
@@ -342,10 +343,18 @@ jobs:
   checks:
     needs: [deploy]
     runs-on: ubuntu-24.04
+    environment: ${{ github.event.inputs.environment || 'testnet' }}
     steps:
       - name: Public checks
+        env:
+          # A network with a public name of its own (KEEL_PUBLIC_HOST) serves
+          # the explorer and the API there; the site is not on its hosts.
+          PUBLIC_HOST: ${{ vars.KEEL_PUBLIC_HOST }}
         run: |
-          curl -sf https://testnet.keelchain.com/rpc/v1/status | head -c 300; echo
-          curl -sf https://testnet.keelchain.com/api/v1/health | head -c 300; echo
-          curl -sfo /dev/null -w 'site %{http_code}\n' https://keelchain.com/
-          curl -sfo /dev/null -w 'docs %{http_code}\n' https://keelchain.com/docs/
+          H=${PUBLIC_HOST:-testnet.keelchain.com}
+          curl -sf "https://$H/rpc/v1/status" | head -c 300; echo
+          curl -sf "https://$H/api/v1/health" | head -c 300; echo
+          if [ -z "$PUBLIC_HOST" ]; then
+            curl -sfo /dev/null -w 'site %{http_code}\n' https://keelchain.com/
+            curl -sfo /dev/null -w 'docs %{http_code}\n' https://keelchain.com/docs/
+          fi

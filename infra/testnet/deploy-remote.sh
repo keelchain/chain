@@ -406,7 +406,14 @@ PY
 
   log "nginx"
   if sudo test -f /etc/ssl/keelchain/origin.pem && sudo test -f /etc/ssl/keelchain/origin.key; then
-    sudo install -m 644 "$D/infra/testnet/nginx-keelchain.conf" /etc/nginx/sites-available/keelchain
+    if [ -n "${KEEL_PUBLIC_HOST:-}" ]; then
+      # A network under a name of its own: the explorer, /rpc/, /api/ and
+      # /archive/ only. The site, the faucet and Harbor are not served here.
+      python3 "$D/infra/testnet/nginx-network-only.py" "$D/infra/testnet/nginx-keelchain.conf" "$KEEL_PUBLIC_HOST" | root_write 644 /etc/nginx/sites-available/keelchain
+      sudo rm -f /etc/nginx/sites-enabled/default
+    else
+      sudo install -m 644 "$D/infra/testnet/nginx-keelchain.conf" /etc/nginx/sites-available/keelchain
+    fi
     sudo ln -sf /etc/nginx/sites-available/keelchain /etc/nginx/sites-enabled/keelchain
     [ -f /etc/nginx/conf.d/keel-upgrade-map.conf ] || printf "map \$http_upgrade \$connection_upgrade { default upgrade; '' close; }\n" | root_write 644 /etc/nginx/conf.d/keel-upgrade-map.conf
     sudo nginx -t && sudo systemctl reload nginx
