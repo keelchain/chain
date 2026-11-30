@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CopyPhrase } from '../components/CopyPhrase';
 import { call, type UiState } from '../ui';
 import { NETWORKS } from '../../core/networks';
 
@@ -61,6 +62,8 @@ export function Settings({ state, onState }: { state: UiState; onState: (s: UiSt
           <input type="number" min={1} max={1440} value={minutes} onChange={(e) => setMinutes(e.target.value)} />
           <button onClick={() => void act('setAutoLock', { minutes: Number(minutes) })}>Save</button>
         </div>
+        <p className="muted small">Logging out locks the wallet now. The accounts stay in this browser and your password opens them again.</p>
+        <button className="ghost" onClick={() => void act('lock')}>Log out</button>
       </div>
       <div className="card">
         <div className="label">New deposits go to</div>
@@ -108,6 +111,7 @@ export function Settings({ state, onState }: { state: UiState; onState: (s: UiSt
           <button onClick={() => void call<{ mnemonic: string }>('revealMnemonic', { password }).then((r) => { setMnemonic(r.mnemonic); setError(null); }, (e: unknown) => setError(String(e instanceof Error ? e.message : e)))}>Reveal</button>
         </div>
         {mnemonic && <p className="words-inline">{mnemonic}</p>}
+        {mnemonic && <CopyPhrase phrase={mnemonic} />}
         <button className="danger" onClick={() => { if (confirm('Erase this wallet from the browser? Only the seed phrase can restore it.')) void act('resetWallet', { password }); }}>Reset wallet</button>
       </div>
       <div className="card">

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { CopyPhrase } from '../components/CopyPhrase';
 import { call, type UiState } from '../ui';
 
 type Step = 'welcome' | 'create' | 'import';
@@ -54,6 +55,7 @@ function SetUp({ mode, onBack, onDone }: { mode: 'create' | 'import'; onBack: ()
         <>
           <p className="muted">Write these 24 words down in order and keep them offline. Anyone with them controls your funds.</p>
           <ol className="words">{words.map((w, i) => <li key={i}>{w}</li>)}</ol>
+          {mnemonic && <CopyPhrase phrase={mnemonic} />}
           <label className="check"><input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} /> I wrote the phrase down</label>
         </>
       ) : (

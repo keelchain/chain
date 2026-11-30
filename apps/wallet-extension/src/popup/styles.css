@@ -189,6 +189,8 @@ label.check input, label.small input { width: auto; }
 
 .words { columns: 2; margin: 0; font-size: 13px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-s); padding: 10px 10px 10px 32px; }
 .words li { padding: 1px 0; }
+.copy-phrase { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; }
+.copy-phrase > button { flex: none; }
 .words-inline { background: var(--card-2); border: 1px solid var(--line); border-radius: var(--radius-s); padding: 10px; word-break: break-word; line-height: 1.6; }
 
 /* Balances: asset, account type, amount. */
