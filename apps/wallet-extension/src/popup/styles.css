@@ -82,6 +82,7 @@ button.primary { background: var(--primary); color: var(--primary-text); border-
 button.primary:hover { background: var(--primary-2); border-color: var(--primary-2); }
 button.danger { color: var(--danger); border-color: var(--danger); background: transparent; margin-top: 8px; }
 button.danger:hover { background: var(--danger-bg); }
+.row > button.danger { margin-top: 0; }
 button.ghost { background: transparent; border-color: transparent; color: var(--muted); }
 button.ghost:hover { background: var(--card-2); color: var(--text); border-color: transparent; }
 button.mini { padding: 3px 10px; font-size: 11px; font-weight: 600; border-radius: 999px; }

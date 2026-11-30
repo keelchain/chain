@@ -47,8 +47,9 @@ Dates are UTC.
     cannot be selected until it is live.
   - Keel Wallet 1.8.2 has a *Copy phrase* button next to the seed phrase,
     on creation and in Settings, which clears the clipboard a minute
-    later while the window stays open. The *Lock* button is now *Log
-    out*, and Settings has one too.
+    later while the window stays open. Settings has *Log out* (it was
+    *Reset wallet*): it removes the wallet from the browser and returns
+    to the create-or-import screen.
 - Launch keys: each signer host now has its own passphrase for its share
   of the vault key, where one was shared by all, and a mainnet genesis
   states its threshold and refuses one that needs every host (2 of 3, 3 of

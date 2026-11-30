@@ -40,6 +40,7 @@ export function Settings({ state, onState }: { state: UiState; onState: (s: UiSt
   const [minutes, setMinutes] = useState(String(state.settings.autoLockMinutes));
   const [password, setPassword] = useState('');
   const [mnemonic, setMnemonic] = useState<string | null>(null);
+  const [logoutPassword, setLogoutPassword] = useState('');
   const [rename, setRename] = useState('');
 
   const act = (method: string, params?: unknown) => call<UiState>(method, params).then((s) => { onState(s); setError(null); }, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
@@ -62,8 +63,6 @@ export function Settings({ state, onState }: { state: UiState; onState: (s: UiSt
           <input type="number" min={1} max={1440} value={minutes} onChange={(e) => setMinutes(e.target.value)} />
           <button onClick={() => void act('setAutoLock', { minutes: Number(minutes) })}>Save</button>
         </div>
-        <p className="muted small">Logging out locks the wallet now. The accounts stay in this browser and your password opens them again.</p>
-        <button className="ghost" onClick={() => void act('lock')}>Log out</button>
       </div>
       <div className="card">
         <div className="label">New deposits go to</div>
@@ -112,7 +111,14 @@ export function Settings({ state, onState }: { state: UiState; onState: (s: UiSt
         </div>
         {mnemonic && <p className="words-inline">{mnemonic}</p>}
         {mnemonic && <CopyPhrase phrase={mnemonic} />}
-        <button className="danger" onClick={() => { if (confirm('Erase this wallet from the browser? Only the seed phrase can restore it.')) void act('resetWallet', { password }); }}>Reset wallet</button>
+      </div>
+      <div className="card">
+        <div className="label">Log out</div>
+        <p className="muted small">Removes this wallet and its accounts from the browser and returns to the first screen, where you create a wallet or import one. Coins and balances are not touched, but only the seed phrase brings this wallet back: reveal it above and store it first. To keep the wallet here and only close it, use <b>Lock</b>.</p>
+        <div className="row">
+          <input type="password" value={logoutPassword} onChange={(e) => setLogoutPassword(e.target.value)} placeholder="Password" autoComplete="current-password" />
+          <button className="danger" disabled={!logoutPassword} onClick={() => { if (confirm('Log out and remove this wallet from the browser? Only its seed phrase can restore it.')) void act('resetWallet', { password: logoutPassword }); }}>Log out</button>
+        </div>
       </div>
       <div className="card">
         <div className="label">Sites that can use the wallet</div>

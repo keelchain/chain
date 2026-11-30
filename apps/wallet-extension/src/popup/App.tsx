@@ -71,7 +71,7 @@ export function App() {
         {TABS.map((t) => (
           <button key={t.id} className={tab === t.id ? 'active' : ''} onClick={() => setTab(t.id)}>{t.label}</button>
         ))}
-        <button className="ghost" onClick={() => void call<UiState>('lock').then(setState)} title="Lock the wallet. Your password opens it again.">Log out</button>
+        <button className="ghost" onClick={() => void call<UiState>('lock').then(setState)} title="Lock now">Lock</button>
       </nav>
       {tab === 'home' && <Home state={state} onState={setState} />}
       {tab === 'send' && <Send state={state} />}

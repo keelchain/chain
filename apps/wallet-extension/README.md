@@ -173,7 +173,7 @@ network call.
 - The wallet makes no network requests other than the configured node RPC
   (balance display); never to the marketplace.
 - The extension's pages run with `script-src 'self'` and no remote code.
-- Writing the seed phrase down is the only backup. *Reset wallet* erases the
+- Writing the seed phrase down is the only backup. *Log out* (Settings) erases the
   vault after confirming the password.
 
 ## Layout
