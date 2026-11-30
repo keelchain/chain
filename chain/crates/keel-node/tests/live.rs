@@ -316,14 +316,23 @@ async fn websocket_account_channel_delivers_receipts() {
         }
     }
 
-    let first = next_json(&mut socket).await;
+    // A socket receives `blocks` until it subscribes, so a block finalized
+    // between the connect and the subscribe frame arrives first.
+    let mut expected_seq = 1;
+    let first = loop {
+        let m = next_json(&mut socket).await;
+        assert_eq!(m["seq"], expected_seq, "{m}");
+        expected_seq += 1;
+        if m["type"] != "block" {
+            break m;
+        }
+    };
     assert_eq!(first["type"], "subscribed", "{first}");
-    assert_eq!(first["seq"], 1);
     assert_eq!(first["channels"].as_array().unwrap().len(), 2);
     let snap = next_json(&mut socket).await;
     assert_eq!(snap["type"], "book_snapshot", "{snap}");
     assert_eq!(snap["pair"], "BTC-USDT");
-    assert_eq!(snap["seq"], 2);
+    assert_eq!(snap["seq"], expected_seq);
 
     let sa = SignedAction::sign(
         &alice,
@@ -347,7 +356,7 @@ async fn websocket_account_channel_delivers_receipts() {
 
     // Only bob's receipt arrives on the account channel; heartbeats and
     // book messages may interleave.
-    let mut last_seq = 2;
+    let mut last_seq = expected_seq;
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         assert!(
